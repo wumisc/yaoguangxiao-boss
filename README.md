@@ -14,7 +14,7 @@
 
 ## APK v0.3.1-m11.1（2026-11-27）
 
-诊断版 APK 源码已更新：补 `isAccessibilityTool=true`；状态事件不再被 70ms 内容节流吞掉；修复 `SnapshotMapper` 空子节点丢兄弟；工作窗口默认 5 秒/上限 8 秒；首页新增运行诊断卡（事件数、最后包名、节点数、未命中原因、根节点为空/节流次数）。JVM 靶场 45/45、APK 冒烟 11/11。详见 `docs/SKIPPER-M11.1-SMOKE.md`。
+诊断版 APK 源码已更新：补 `isAccessibilityTool=true`；状态事件不再被 70ms 内容节流吞掉；修复 `SnapshotMapper` 空子节点丢兄弟；工作窗口默认 5 秒/上限 8 秒；首页新增姚广孝诊断卡（事件数、最后包名、节点数、未命中原因、根节点为空/节流次数）。JVM 靶场 45/45、APK 冒烟 11/11。详见 `docs/SKIPPER-M11.1-SMOKE.md`。
 
 ## 模块 v1.8.2.1（2026-11-27）
 

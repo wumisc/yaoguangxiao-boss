@@ -49,7 +49,7 @@ function makeEnv(ksuFactory, shell) {
   const ksuObj = ksuFactory(cmds, hist);
   const ctx = {
     document: doc, navigator: {}, location: { href: 'ksu://webui' },
-    setTimeout, clearTimeout, Promise, console, JSON, String, Object, Array, Date,
+    setTimeout, clearTimeout, setInterval, clearInterval, Promise, console, JSON, String, Object, Array, Date,
     requestAnimationFrame: cb => setTimeout(cb, 0), els, cmds, shell
   };
   ctx.window = ctx;
@@ -71,15 +71,36 @@ function fakeYgb(state) {
   return (cmd) => {
     if (/echo YGB_READY/.test(cmd)) return 'YGB_READY\n';
     if (/for d in/.test(cmd)) return 'YGB_DIR=/data/adb/modules/yaoguangxiao_boss\n';
-    if (/module\.prop/.test(cmd)) return 'version=v1.3.1\n';
-    if (/ui-status/.test(cmd)) {
-      return JSON.stringify({
-        state: state.on, mounted: state.on === 'on' ? 'yes' : 'no',
-        rules: state.on === 'on' ? state.rules : 0, base: state.base,
-        boost: state.on === 'on' ? state.boost : 0, boostOn: state.boostOn,
-        custom: 0, white: 97, learned: 3, cand: 2, learnAuto: 0
-      }) + '\n';
+    if (/module\.prop/.test(cmd)) return 'version=v1.8.4\n';
+    const status = () => ({
+      schema: 2, link: 2, state: state.on, mounted: state.on === 'on' ? 'yes' : 'no',
+      rules: state.on === 'on' ? state.rules : 0, base: state.base,
+      boost: state.on === 'on' ? state.boost : 0, boostOn: state.boostOn,
+      custom: 0, white: 97, learned: 3, cand: 2, learnAuto: 0,
+      probe: state.probe === undefined ? 1 : state.probe,
+      deep: state.deep === undefined ? 1 : state.deep,
+      importAuto: 1,
+      appReady: state.appReady || 0,
+      appRunning: state.appRunning || 0,
+      appFresh: state.appFresh === undefined ? 1 : state.appFresh,
+      appAge: state.appAge === undefined ? 1 : state.appAge,
+      appVersion: state.appVersion || '0.3.2-m13',
+      reqPending: state.reqPending || 0,
+      queue: state.queue || 0,
+      lastImport: state.lastImport || '-',
+      lastImportOk: state.lastImportOk === undefined ? 1 : state.lastImportOk,
+      lastAttemptAt: 0,
+      moduleVersion: 'v1.8.4',
+      moduleTotal: 3,
+      moduleNew: 0,
+      moduleAt: 1764300000,
+      moduleMounted: true,
+      moduleAutoApply: false
+    });
+    if (/ui-status; echo __YGB_LIST__/.test(cmd)) {
+      return JSON.stringify(status()) + '\n__YGB_LIST__\nad.test.com\n__YGB_WHITE__\n# 白名单\n__YGB_CAND__\nadx.test.com\t2\tcom.a com.b\n';
     }
+    if (/ui-status/.test(cmd)) return JSON.stringify(status()) + '\n';
     if (/\slist$/.test(cmd)) return 'ad.test.com\n';
     if (/learn-cand/.test(cmd)) return 'adx.test.com\t2\tcom.a com.b\n';
     if (/\swhite$/.test(cmd)) return '# 白名单\n';
@@ -87,6 +108,9 @@ function fakeYgb(state) {
     if (/\son$/.test(cmd)) { state.on = 'on'; return 'OK 拦截已开启\n'; }
     if (/boost-off/.test(cmd)) { state.boostOn = 0; state.boost = 0; return 'OK\n'; }
     if (/boost-on/.test(cmd)) { state.boostOn = 1; state.boost = state.b0; return 'OK\n'; }
+    if (/sync-learn/.test(cmd)) return 'OK 导入完成：新增 1 条\nOK hosts 已重新生成并挂载\n';
+    if (/import-learn/.test(cmd)) return 'OK 导入完成：新增 1 条\n';
+    if (/learn-now/.test(cmd)) return 'OK 已写入学习请求\n';
     return 'OK\n';
   };
 }
@@ -107,6 +131,7 @@ function fakeYgb(state) {
     eq('S1 回调桥接 诊断条隐藏', ctx.els.errorBar._cls.has('hidden'), 'true');
     eq('S1 学习卡显示确认数', ctx.els.learnHint && ctx.els.learnHint.textContent.indexOf('已确认 3 条') >= 0, 'true');
     eq('S1 学习候选上屏', ctx.els.learnList && ctx.els.learnList.children.length, '1');
+    eq('S1 单次 bundle 刷新', ctx.cmds.some(c => c.indexOf('__YGB_LIST__') >= 0), 'true');
   }
 
   // 场景 2：Promise 式桥接（exec 带 cb 时不回调，只返回 Promise）
@@ -165,6 +190,56 @@ function fakeYgb(state) {
     const all = ctx.els.errorBar.children.map(c => c.textContent || '').join('\n');
     eq('S5 脏数据 报状态读取失败', all.indexOf('模块状态读取失败') >= 0, 'true');
     eq('S5 脏数据 诊断条可见', ctx.els.errorBar._cls.has('hidden'), 'false');
+  }
+
+  // 场景 6：三开关独立，导入/学习按钮不冒充
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, probe: 1, deep: 1, appReady: 1, queue: 2, lastImport: '2026-11-26 12:00:00' };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+    }));
+    await sleep(1200);
+    eq('S6 探针默认开', ctx.els.probeToggle._cls.has('on'), 'true');
+    eq('S6 深度默认开', ctx.els.deepToggle._cls.has('on'), 'true');
+    eq('S6 学习按钮可用', ctx.els.learnNowBtn.disabled, 'false');
+    eq('S6 导入按钮可用', ctx.els.importLearnBtn.disabled, 'false');
+    eq('S6 状态含队列/引擎', ctx.els.learnHint.textContent.indexOf('队列 2') >= 0 && ctx.els.learnHint.textContent.indexOf('就绪') >= 0, 'true');
+
+    ctx.els.probeToggle.click();
+    await sleep(900);
+    eq('S6 探针下发 off', ctx.cmds.some(c => /learn-probe-off$/.test(c.trim())), 'true');
+    eq('S6 探针不冒充深度', ctx.cmds.some(c => /learn-deep-off$/.test(c.trim())), 'false');
+
+    ctx.els.deepToggle.click();
+    await sleep(900);
+    eq('S6 深度下发 off', ctx.cmds.some(c => /learn-deep-off$/.test(c.trim())), 'true');
+
+    ctx.els.importLearnBtn.click();
+    await sleep(900);
+    eq('S6 导入下发 import-learn', ctx.cmds.some(c => /import-learn$/.test(c.trim())), 'true');
+  }
+
+  // 场景 7：请求待处理时不能重复点「学习当前 App」
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, appReady: 1, reqPending: 1 };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+    }));
+    await sleep(1200);
+    eq('S7 请求待处理时学习按钮禁用', ctx.els.learnNowBtn.disabled, 'true');
+    eq('S7 请求待处理提示', ctx.els.learnHint.textContent.indexOf('请求待 App 处理') >= 0, 'true');
+  }
+
+  // 场景 8：一键同步并应用
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, appReady: 1 };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+    }));
+    await sleep(1200);
+    ctx.els.syncLearnBtn.click();
+    await sleep(900);
+    eq('S8 同步下发 sync-learn', ctx.cmds.some(c => /sync-learn$/.test(c.trim())), 'true');
   }
 
   console.log('\n==== WebUI 结果: PASS=' + pass + ' FAIL=' + fail + ' ====');

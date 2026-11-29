@@ -35,8 +35,8 @@ Y(){ /bin/sh "$MOD/bin/ygb" "$@"; }
 J(){ python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get(sys.argv[1],""))' "$1"; }
 
 echo "== 1. 版本与默认开关 =="
-eq "module.prop v1.8.3" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.8.3"
-eq "versionCode 10086" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10086"
+eq "module.prop v1.8.4" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.8.4"
+eq "versionCode 10087" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10087"
 Y build >/dev/null 2>&1
 S=$(Y ui-status)
 eq "默认探针开" "$(printf '%s' "$S" | J probe)" "1"
@@ -44,6 +44,7 @@ eq "默认深度补扫开" "$(printf '%s' "$S" | J deep)" "1"
 eq "默认自动写入关" "$(printf '%s' "$S" | J learnAuto)" "0"
 eq "默认自动导入开" "$(printf '%s' "$S" | J importAuto)" "1"
 eq "默认 App 学习引擎未接入" "$(printf '%s' "$S" | J appReady)" "0"
+eq "联动协议 v2" "$(printf '%s' "$S" | J link)" "2"
 eq "规则数仍为 15615" "$(printf '%s' "$S" | J rules)" "15615"
 
 echo "== 2. 三个开关互不冒充 =="
@@ -97,6 +98,9 @@ chk "导入时间已落盘" "[ -s '$MOD/state/last_import' ]"
 chk "module_status.json 已回写" "[ -s '$APPDIR/module_status.json' ]"
 eq "module_status totalLearned=2" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["totalLearned"])' "$APPDIR/module_status.json")" "2"
 eq "module_status newCount=0" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["newCount"])' "$APPDIR/module_status.json")" "0"
+eq "module_status ok=true" "$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["ok"]).lower())' "$APPDIR/module_status.json")" "true"
+eq "module_status link=2" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["link"])' "$APPDIR/module_status.json")" "2"
+eq "module_status autoApply=false" "$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["autoApply"]).lower())' "$APPDIR/module_status.json")" "false"
 
 echo "== 5. 旧 adwatch 必须停用 =="
 OUT=$(MODDIR="$MOD" /bin/sh "$MOD/bin/adwatch" 2>&1); RC=$?
@@ -119,9 +123,34 @@ eq "learn_request pkg" "$(python3 -c 'import json,sys; print(json.load(open(sys.
 echo "== 7. customize 版本种子 =="
 rm -f "$MOD/state/rules.ver"
 ( MODPATH="$MOD"; . "$MOD/customize.sh" >/dev/null 2>&1 )
-eq "rules.ver 已写入 10086" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10086"
+eq "rules.ver 已写入 10087" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10087"
 
-echo "== 8. mounted 轻量命令 =="
+echo "== 8. 联动 v2：心跳 / 请求 / 失败回写 =="
+cat > "$APPDIR/status.json" <<'EOF'
+{"schema":2,"link":2,"appVersion":"0.3.2-m13","running":true,"heartbeatAt":1764300000}
+EOF
+touch "$APPDIR/status.json"
+S=$(Y ui-status)
+eq "App 状态新鲜" "$(printf '%s' "$S" | J appFresh)" "1"
+eq "App 版本回传" "$(printf '%s' "$S" | J appVersion)" "0.3.2-m13"
+eq "无进程时 appReady=0" "$(printf '%s' "$S" | J appReady)" "0"
+Y learn-now com.demo.app >/dev/null
+S=$(Y ui-status)
+eq "学习请求待处理" "$(printf '%s' "$S" | J reqPending)" "1"
+
+OLD_LAST=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["lastImportAt"])' "$APPDIR/module_status.json")
+rm -f "$APPDIR/learned.tsv"
+Y import-learn >/dev/null 2>&1
+eq "失败保留 lastImportAt" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["lastImportAt"])' "$APPDIR/module_status.json")" "$OLD_LAST"
+eq "失败 ok=false" "$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["ok"]).lower())' "$APPDIR/module_status.json")" "false"
+
+printf 'sync.example.com\tpangle\tcom.demo.ui\t0.9\t1\n' > "$APPDIR/learned.tsv"
+OUT=$(Y sync-learn)
+chk "sync-learn 导入成功" "printf '%s' '$OUT' | grep -q 'OK 导入完成'"
+chk "sync-learn 写入域名" "grep -qx 'sync.example.com' '$MOD/lists/learned.txt'"
+eq "sync 后 ok=true" "$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["ok"]).lower())' "$APPDIR/module_status.json")" "true"
+
+echo "== 9. mounted 轻量命令 =="
 Y mounted >/dev/null 2>&1; RC=$?
 eq "未挂载时退出码 1" "$RC" "1"
 chk "输出 no" "Y mounted 2>/dev/null | grep -q no"

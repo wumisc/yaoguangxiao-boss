@@ -8,6 +8,10 @@
 > **发布政策**：本仓库只更新源码，不发布任何 APK 或内置 APK 的安装包。
 > 需要 App 请自行从源码构建；仓库与 Release 页面不会提供可下载的安装包。
 
+## v1.8.4 / APK 0.3.2-m13（2026-11-29）
+
+联动协议 v2：App 每 15 秒写心跳，模块用 `status.json` 新鲜度 + 进程状态判断 `appReady`；`learn_request.json` 增加 App 回执，`module_status.json` 区分导入成功/失败并保留上次成功时间；`import-learn` 改为 staged 原子合并，新增 `sync-learn` 一键同步并应用；KSU WebUI 单次 bundle 刷新、5 秒自动刷新、请求待处理防连点。APK 首页文案改为「姚广孝发力中 / 姚广孝诊断 / 姚广孝学习」。详见 `docs/SKIPPER-M13-LINK-V2.md`。
+
 ## APK v0.3.1-m11.1（2026-11-27）
 
 诊断版 APK 源码已更新：补 `isAccessibilityTool=true`；状态事件不再被 70ms 内容节流吞掉；修复 `SnapshotMapper` 空子节点丢兄弟；工作窗口默认 5 秒/上限 8 秒；首页新增运行诊断卡（事件数、最后包名、节点数、未命中原因、根节点为空/节流次数）。JVM 靶场 45/45、APK 冒烟 11/11。详见 `docs/SKIPPER-M11.1-SMOKE.md`。

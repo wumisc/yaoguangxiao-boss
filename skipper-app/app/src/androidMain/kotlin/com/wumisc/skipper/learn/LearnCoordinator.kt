@@ -8,7 +8,10 @@ import com.wumisc.skipper.data.LearnStore
 import com.wumisc.skipper.engine.UiNode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -30,6 +33,7 @@ class LearnCoordinator(
     private val windows = LinkedHashMap<String, CachedWindow>()
     private var lastExternalPkg = ""
     private var observer: FileObserver? = null
+    private var heartbeatJob: Job? = null
 
     data class CachedWindow(val nodes: List<UiNode>, val at: Long)
 
@@ -41,9 +45,17 @@ class LearnCoordinator(
         observe()
         handlePendingRequest()
         scope.launch { store.refresh() }
+        heartbeatJob = scope.launch {
+            while (isActive) {
+                store.heartbeat()
+                delay(HEARTBEAT_MS)
+            }
+        }
     }
 
     fun stop() {
+        heartbeatJob?.cancel()
+        heartbeatJob = null
         observer?.stopWatching()
         observer = null
     }
@@ -153,7 +165,12 @@ class LearnCoordinator(
     private fun handlePendingRequest() {
         val req = store.readPendingRequest() ?: return
         if (!store.consumeRequest(req.nonce)) return
-        if (req.action == "learn_now") learnNow(req.pkg)
+        val result = if (req.action == "learn_now") {
+            if (learnNow(req.pkg)) "accepted" else "no-target"
+        } else {
+            "unsupported"
+        }
+        store.markRequest(req.nonce, req.action, result)
     }
 
     private fun names(nodes: List<UiNode>): List<String> {
@@ -190,5 +207,6 @@ class LearnCoordinator(
 
     private companion object {
         const val WINDOW_CACHE = 8
+        const val HEARTBEAT_MS = 15_000L
     }
 }

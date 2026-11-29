@@ -1,5 +1,10 @@
 package com.wumisc.skipper.learn
 
+/** 文件联动的唯一契约版本；模块和 App 都写进 JSON，升级时可快速识别旧端。 */
+object LearnContract {
+    const val VERSION = 2
+}
+
 /** 联动配置，字段与模块 `learn_config.json` 一一对应。 */
 data class LearnConfig(
     val probe: Boolean = true,
@@ -61,8 +66,11 @@ data class LearnRequest(
 
 /** 模块回写的导入结果。 */
 data class ModuleStatus(
+    val schema: Int = 0,
     val moduleVersion: String = "",
     val lastImportAt: Long = 0,
+    val lastAttemptAt: Long = 0,
+    val ok: Boolean = true,
     val newCount: Int = 0,
     val totalLearned: Int = 0,
     val mounted: Boolean = false,

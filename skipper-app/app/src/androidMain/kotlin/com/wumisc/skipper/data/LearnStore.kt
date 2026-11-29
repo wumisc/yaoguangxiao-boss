@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.PowerManager
 import com.wumisc.skipper.learn.LearnCandidate
 import com.wumisc.skipper.learn.LearnConfig
+import com.wumisc.skipper.learn.LearnContract
 import com.wumisc.skipper.learn.LearnRequest
 import com.wumisc.skipper.learn.LearnTsv
 import com.wumisc.skipper.learn.LearnUiState
@@ -59,6 +60,10 @@ class LearnStore(private val context: Context) {
     private var lastStatusWrite = 0L
     private var currentPkg = ""
     private var lastError = ""
+    private var lastHeartbeatAt = 0L
+    private var lastRequestNonce = ""
+    private var lastRequestAt = 0L
+    private var lastRequestResult = ""
 
     private val _state = MutableStateFlow(LearnUiState())
     val state: StateFlow<LearnUiState> = _state.asStateFlow()
@@ -229,6 +234,23 @@ class LearnStore(private val context: Context) {
         return true
     }
 
+    /** 回执：让模块 WebUI 能确认请求真的被 App 消费，而不是只写了一个文件。 */
+    @Synchronized
+    fun markRequest(nonce: String, action: String, result: String) {
+        lastRequestNonce = nonce
+        lastRequestAt = System.currentTimeMillis() / 1000
+        lastRequestResult = action + ":" + result
+        publish()
+        scope.launch { writeStatus(force = true) }
+    }
+
+    /** 心跳：即使学习状态没有变化，也让模块能判断 App 仍然活着。 */
+    @Synchronized
+    fun heartbeat() {
+        lastHeartbeatAt = System.currentTimeMillis() / 1000
+        writeStatus(force = true)
+    }
+
     private fun addLearned(c: LearnCandidate, force: Boolean = false) {
         if (!force && !config.autoImport) return
         if (isProtected(c.domain)) return
@@ -305,28 +327,36 @@ class LearnStore(private val context: Context) {
     private fun readModuleStatus(): ModuleStatus = runCatching {
         if (!moduleFile.exists()) return ModuleStatus()
         val o = JSONObject(moduleFile.readText())
+        val err = o.optString("error", "")
         ModuleStatus(
+            schema = o.optInt("schema", 1),
             moduleVersion = o.optString("moduleVersion", ""),
             lastImportAt = o.optLong("lastImportAt", 0L),
+            lastAttemptAt = o.optLong("lastAttemptAt", o.optLong("lastImportAt", 0L)),
+            ok = o.optBoolean("ok", err.isBlank()),
             newCount = o.optInt("newCount", 0),
             totalLearned = o.optInt("totalLearned", 0),
             mounted = o.optBoolean("mounted", false),
             autoApply = o.optBoolean("autoApply", false),
             rules = o.optInt("rules", 0),
-            error = o.optString("error", ""),
+            error = err,
         )
     }.getOrElse { ModuleStatus() }
 
+    @Synchronized
     private fun writeStatus(force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && now - lastStatusWrite < STATUS_INTERVAL_MS) return
         lastStatusWrite = now
+        lastHeartbeatAt = now / 1000
         val snapshot = _state.value
         val o = JSONObject()
-            .put("schema", 1)
+            .put("schema", LearnContract.VERSION)
+            .put("link", LearnContract.VERSION)
             .put("appVersion", appVersion())
             .put("running", true)
             .put("phase", "idle")
+            .put("heartbeatAt", lastHeartbeatAt)
             .put("probe", snapshot.config.probe)
             .put("deep", snapshot.config.deep)
             .put("queue", snapshot.queue.size)
@@ -334,6 +364,9 @@ class LearnStore(private val context: Context) {
             .put("learned", snapshot.learned.size)
             .put("lastLearnAt", snapshot.lastLearnAt)
             .put("lastScanAt", snapshot.lastScanAt)
+            .put("lastRequestNonce", lastRequestNonce)
+            .put("lastRequestAt", lastRequestAt)
+            .put("lastRequestResult", lastRequestResult)
             .put("thermal", snapshot.thermal)
             .put("battery", snapshot.battery)
             .put("error", snapshot.error)

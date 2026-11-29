@@ -211,9 +211,11 @@
   var state = {
     on: false, mounted: false, boostOn: true, loaded: false,
     base: 0, boost: 0, learned: 0, cand: 0, learnAuto: false,
-    probe: true, deep: true, importAuto: true, appReady: false,
-    queue: 0, lastImport: '-',
-    moduleVersion: '', moduleTotal: 0, moduleNew: 0, moduleAt: 0, moduleMounted: false
+    probe: true, deep: true, importAuto: true, appReady: false, appRunning: false,
+    appFresh: false, appAge: 0, appVersion: '',
+    queue: 0, lastImport: '-', lastImportOk: true, lastAttemptAt: 0, reqPending: false,
+    moduleVersion: '', moduleTotal: 0, moduleNew: 0, moduleAt: 0, moduleMounted: false,
+    moduleAutoApply: false, link: 0, refreshing: false, lastRefreshAt: 0
   };
 
   function render() {
@@ -255,39 +257,58 @@
 
     var lh = $('learnHint');
     if (lh) {
+      var heart = state.appFresh
+        ? (state.appAge <= 1 ? '刚刚' : state.appAge + 's 前')
+        : '无心跳';
       lh.textContent =
         '探针 ' + (state.probe ? '开' : '关') +
         ' · 深度补扫 ' + (state.deep ? '开（仅充电空闲）' : '关') +
         ' · 已确认 ' + state.learned + ' 条 · 候选 ' + state.cand +
         ' · 队列 ' + state.queue +
-        ' · App 学习引擎 ' + (state.appReady ? '就绪' : '未接入') +
+        ' · App 学习引擎 ' + (state.appReady ? '就绪' : (state.appRunning ? '等待心跳' : '未接入')) +
+        ' · 心跳 ' + heart +
+        (state.reqPending ? ' · 请求待 App 处理' : '') +
         (state.lastImport && state.lastImport !== '-' ? ' · 上次导入 ' + state.lastImport : '') +
+        (!state.lastImportOk ? ' · 上次同步失败' : '') +
         (state.moduleVersion
           ? ' · 模块 ' + state.moduleVersion + ' 已导入 ' + state.moduleTotal + ' 条' +
-            (state.moduleNew ? '（本次新增 ' + state.moduleNew + '）' : '')
+            (state.moduleNew ? '（本次新增 ' + state.moduleNew + '）' : '') +
+            ' · 自动应用 ' + (state.moduleAutoApply ? '开' : '关')
           : ' · 模块未回写');
     }
 
     var now = $('learnNowBtn');
     if (now) {
-      now.disabled = !state.appReady;
-      now.title = state.appReady ? '让 App 学习当前界面' : '等待 App 学习引擎（m12）';
+      now.disabled = !state.appReady || state.reqPending;
+      now.title = state.reqPending
+        ? '等待 App 处理上一次学习请求'
+        : (state.appReady ? '让 App 学习当前界面' : '等待 App 心跳（确认 App 正在运行）');
     }
     var imp = $('importLearnBtn');
     if (imp) {
       imp.disabled = false;
-      imp.title = state.appReady ? '读取 App 学习结果并应用' : 'App 学习引擎尚未产出结果，导入会提示未找到';
+      imp.title = '只读取 App 学习结果并并入 learned.txt，不强制重载 hosts';
+    }
+    var sync = $('syncLearnBtn');
+    if (sync) {
+      sync.disabled = false;
+      sync.title = '导入 App 学习结果，并立即重建、挂载 hosts';
     }
   }
 
   function applyStatus(raw) {
-    var line = String(raw || '').trim().split('\n').pop();
+    var lines = String(raw || '').trim().split('\n');
+    var line = '';
+    for (var i = lines.length - 1; i >= 0; i--) {
+      if (lines[i].trim()) { line = lines[i].trim(); break; }
+    }
     var data = null;
     try { data = JSON.parse(line); } catch (e) { data = null; }
     if (!data) {
       showError('模块状态读取失败', '原始输出：' + (String(raw || '').slice(0, 300) || '（空）'));
       return false;
     }
+    state.link = data.link || 0;
     state.on = data.state === 'on';
     state.mounted = data.mounted === 'yes';
     state.boostOn = data.boostOn !== 0;
@@ -300,14 +321,23 @@
     state.deep = data.deep !== 0;
     state.importAuto = data.importAuto !== 0;
     state.appReady = data.appReady === 1;
+    state.appRunning = data.appRunning === 1;
+    state.appFresh = data.appFresh === 1;
+    state.appAge = data.appAge || 0;
+    state.appVersion = data.appVersion || '';
+    state.reqPending = data.reqPending === 1;
     state.queue = data.queue || 0;
     state.lastImport = data.lastImport || '-';
+    state.lastImportOk = data.lastImportOk !== 0;
+    state.lastAttemptAt = data.lastAttemptAt || 0;
     state.moduleVersion = data.moduleVersion || '';
     state.moduleTotal = data.moduleTotal || 0;
     state.moduleNew = data.moduleNew || 0;
     state.moduleAt = data.moduleAt || 0;
     state.moduleMounted = data.moduleMounted === true;
+    state.moduleAutoApply = data.moduleAutoApply === true;
     state.loaded = true;
+    state.lastRefreshAt = Date.now();
     if ($('stRules')) $('stRules').textContent = data.rules || 0;
     if ($('stBase')) $('stBase').textContent = data.base || 0;
     if ($('stBoost')) $('stBoost').textContent = data.boost || 0;
@@ -394,15 +424,28 @@
     });
   }
 
-  function refreshAll() {
-    return exec(CMD + ' ui-status').then(function (out) {
-      if (!applyStatus(out)) throw new Error('状态解析失败');
+  function refreshAll(silent) {
+    if (state.refreshing) return Promise.resolve(false);
+    state.refreshing = true;
+    // 一次桥接往返拿齐状态、自定义、白名单、候选；避免四次 exec 之间状态漂移。
+    var bundle = CMD + ' ui-status; echo __YGB_LIST__; ' + CMD + ' list; echo __YGB_WHITE__; ' + CMD + ' white; echo __YGB_CAND__; ' + CMD + ' learn-cand';
+    return exec(bundle).then(function (out) {
+      var a = String(out || '').split('__YGB_LIST__');
+      var b = (a[1] || '').split('__YGB_WHITE__');
+      var c = (b[1] || '').split('__YGB_CAND__');
+      if (!applyStatus(a[0])) throw new Error('状态解析失败');
+      renderTags('customList', b[0], 'del');
+      renderTags('whiteList', c[0], 'white-del');
+      renderLearn(c[1] || '');
       hideError();
-      return Promise.all([exec(CMD + ' list'), exec(CMD + ' white'), exec(CMD + ' learn-cand')]).then(function (r) {
-        renderTags('customList', r[0], 'del');
-        renderTags('whiteList', r[1], 'white-del');
-        renderLearn(r[2]);
-      });
+      return true;
+    }).then(function (v) {
+      state.refreshing = false;
+      return v;
+    }, function (e) {
+      state.refreshing = false;
+      if (!silent) toast(e && e.message ? e.message : '刷新失败', true);
+      throw e;
     });
   }
 
@@ -452,9 +495,10 @@
 
     var now = $('learnNowBtn');
     if (now) now.addEventListener('click', guard(function () {
-      if (!state.appReady) { toast('App 学习引擎尚未接入', true); return; }
+      if (!state.appReady) { toast('App 心跳未就绪，先打开 App', true); return; }
+      if (state.reqPending) { toast('上一次请求还在等 App 处理', true); return; }
       return exec(CMD + ' learn-now').then(function (out) {
-        var okk = /OK/.test(out);
+        var okk = /^OK/m.test(String(out || '').trim());
         toast(okk ? '已请求 App 学习当前界面' : (String(out || '').trim() || '请求失败'), !okk);
         return refreshAll();
       });
@@ -463,8 +507,18 @@
     var imp = $('importLearnBtn');
     if (imp) imp.addEventListener('click', guard(function () {
       return exec(CMD + ' import-learn').then(function (out) {
-        var okk = /OK/.test(out);
+        var okk = /^OK/m.test(String(out || '').trim());
         var text = String(out || '').trim().split('\n').pop() || '导入完成';
+        toast(text, !okk);
+        return refreshAll();
+      });
+    }));
+
+    var sync = $('syncLearnBtn');
+    if (sync) sync.addEventListener('click', guard(function () {
+      return exec(CMD + ' sync-learn').then(function (out) {
+        var okk = /^OK/m.test(String(out || '').trim());
+        var text = String(out || '').trim().split('\n').pop() || '同步完成';
         toast(text, !okk);
         return refreshAll();
       });
@@ -475,7 +529,6 @@
     var pill = $('statePill');
     if (pill) { pill.textContent = '连接中'; pill.className = 'pill'; }
 
-    bindLearnControls();
     exec('echo YGB_READY')
       .then(function (out) {
         if (String(out).indexOf('YGB_READY') < 0) throw new Error('桥接无回显');
@@ -497,6 +550,8 @@
 
   /* ---------------- 事件绑定 ---------------- */
   function bindUI() {
+    bindLearnControls();
+
     var t = $('toggle');
     if (t) t.addEventListener('click', guard(function () {
       var next = !state.on;
@@ -586,6 +641,16 @@
     })['catch'](function () { /* ignore */ });
 
     boot();
+    startAutoRefresh();
+  }
+
+  var autoTimer = null;
+  function startAutoRefresh() {
+    if (autoTimer) return;
+    autoTimer = setInterval(function () {
+      if (document.hidden || busy || state.refreshing || !state.loaded) return;
+      refreshAll(true)['catch'](function () { /* 自动刷新失败不打扰操作 */ });
+    }, 5000);
   }
 
   if (document.readyState === 'loading') {

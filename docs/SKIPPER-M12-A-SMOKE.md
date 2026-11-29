@@ -8,7 +8,7 @@ APK：`0.3.1-m12` / versionCode `15`
 
 ### APK
 
-- 新增「学习中心」：探针状态、候选、已学、队列、模块回写、电量/温度、学习当前 App。
+- 新增「姚广孝学习」：探针状态、候选、已学、队列、模块回写、电量/温度、学习当前 App。
 - L0 界面探针：只在 `TYPE_WINDOW_STATE_CHANGED` 运行，只读 `viewIdResourceName` / `className` / 包名，复用已有无障碍快照，不额外 binder。
 - L1 清单探针：每包每版本只查一次 `Activity/Service/Provider` 类名；`<queries>` 只声明 launcher 可见性，未申请 `QUERY_ALL_PACKAGES`。
 - 候选：同包同版本命中 2 次自动确认；支持手动确认/忽略/移出已学。
@@ -47,7 +47,7 @@ APK：`0.3.1-m12` / versionCode `15`
 
 ## 三、没有验证到的
 
-1. **没有真机/模拟器点击验证**：学习中心入口、无障碍开关、候选确认、模块回写都只过了编译与逻辑靶场。
+1. **没有真机/模拟器点击验证**：姚广孝学习入口、无障碍开关、候选确认、模块回写都只过了编译与逻辑靶场。
 2. **KSU 沙盒未装本版**：Windows 上 AVD 迁移后尚未复测快手，也没有安装 m12 APK + v1.8.3 模块做端到端点击。
 3. **L1 实际覆盖率未知**：包可见性在 Android 13+ 下拉 `getPackageInfo` 可能只拿到 launcher 信息；需要 10 个样本 App 实测。
 4. **深度补扫未接入**：m12-A 不读 dex、不启 JobScheduler；`deep` 默认 false，UI 只显示“待接入”。
@@ -56,7 +56,7 @@ APK：`0.3.1-m12` / versionCode `15`
 
 ## 四、下一步
 
-- 在 KSU 沙盒装 `姚广孝跳过_v0.3.1-m12.apk` + `姚广孝BOSS_v1.8.3.zip`，点开学习中心、开无障碍、打开一个带广告 SDK 的 App，确认候选出现并导入。
+- 在 KSU 沙盒装 `姚广孝跳过_v0.3.1-m12.apk` + `姚广孝BOSS_v1.8.3.zip`，点开姚广孝学习、开无障碍、打开一个带广告 SDK 的 App，确认候选出现并导入。
 - 用 10 个样本 App 统计 L0/L1 命中率；低于 7/10 再补 SDK 表。
 - 快手复测；若仍 ANR，抓 `iowait`、binder、`dumpsys meminfo`。
 - 123 云盘登录后补传 `GitHub项目/姚广孝BOSS/`。

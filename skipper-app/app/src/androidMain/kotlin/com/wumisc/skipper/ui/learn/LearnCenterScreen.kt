@@ -41,7 +41,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 学习中心：只展示 App 自己的学习结果和模块回写状态。
+ * 姚广孝学习：只展示 App 自己的学习结果和模块回写状态。
  * 不提供“写入 hosts”按钮——那是模块 WebUI 的职责。
  */
 @Composable
@@ -79,7 +79,7 @@ fun LearnCenterScreen(
                 modifier = Modifier.clickable(onClick = onRefresh).padding(vertical = 8.dp),
             )
         }
-        Text("学习中心", style = MiuixTheme.textStyles.title1, color = onSurfaceColor(), fontWeight = FontWeight.SemiBold)
+        Text("姚广孝学习", style = MiuixTheme.textStyles.title1, color = onSurfaceColor(), fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         Text(
             "只读类名/清单，不读正文、不读 dex、不联网。命中两次才确认。",
@@ -103,13 +103,26 @@ fun LearnCenterScreen(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "规则 ${m.rules} 条 · ${if (m.mounted) "hosts 已挂载" else "hosts 未挂载"}" +
-                        if (m.lastImportAt > 0) " · 上次 ${formatClock(m.lastImportAt * 1000)}" else "",
+                        " · 自动应用 ${if (m.autoApply) "开" else "关"}",
                     style = MiuixTheme.textStyles.footnote2,
                     color = secondaryTextColor(),
                 )
-                if (m.error.isNotBlank()) {
+                if (m.lastImportAt > 0) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "上次成功导入 ${formatClock(m.lastImportAt * 1000)}",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = secondaryTextColor(),
+                    )
+                }
+                if (!m.ok) {
                     Spacer(Modifier.height(4.dp))
-                    Text("模块错误：${m.error}", style = MiuixTheme.textStyles.footnote2, color = com.wumisc.skipper.ui.theme.Danger)
+                    Text(
+                        "上次同步失败：${m.error.ifBlank { "模块未回写原因" }}" +
+                            if (m.lastAttemptAt > 0) " · ${formatClock(m.lastAttemptAt * 1000)}" else "",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = com.wumisc.skipper.ui.theme.Danger,
+                    )
                 }
             }
         }

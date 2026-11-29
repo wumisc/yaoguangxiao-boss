@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 运行诊断：只存在内存里，不写盘、不联网。
+ * 姚广孝诊断：只存在内存里，不写盘、不联网。
  * 目的不是"好看"，而是让用户/开发者一眼看出链路断在哪：
  * 事件有没有来、根节点有没有、最后一条为什么没点。
  */

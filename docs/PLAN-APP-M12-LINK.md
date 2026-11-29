@@ -9,7 +9,7 @@
 ## 实施状态（2026-11-27，m12-A）
 
 - APK `0.3.1-m12` / versionCode `15` 已编译、通过 JVM 52 项与 APK 冒烟 11 项；模块 `v1.8.3` / `10086` 已打包，P0 48 项、WebUI 31 项、学习器 20 项通过。
-- 已落地：学习中心、L0 界面探针、L1 清单探针（每包每版本一次）、候选命中 2 次确认/忽略/移出、`learned.tsv` 导入、`learn_config.json` / `learn_request.json` / `module_status.json` 文件握手、WebUI 模块回写展示。
+- 已落地：姚广孝学习、L0 界面探针、L1 清单探针（每包每版本一次）、候选命中 2 次确认/忽略/移出、`learned.tsv` 导入、`learn_config.json` / `learn_request.json` / `module_status.json` 文件握手、WebUI 模块回写展示。
 - **m12-A 的 `deep` 默认 false**：深度补扫仍是 M12-B，本版只保留 UI 说明，不读 dex、不启 JobScheduler。目标版本号从计划的 14/10085 修正为 15/10086。
 - 未闭环：KSU 沙盒真机点击验证、快手迁移后复测、123 云盘上传、L2 深度补扫、真机温升/耗电对比。
 
@@ -65,7 +65,7 @@ m12 要补的是 APK 侧的学习引擎，并把结果真正交回模块：
 | 保护域 / 白名单 | 提供保护提示 | 最终校验（权威） |
 | 写 hosts / 挂载 | 不碰 | 负责 |
 | 自动应用 | 只写 `learned.tsv` | `learn_auto` 开才 apply |
-| 配置入口 | App 设置页 + 学习中心 | WebUI 三开关 |
+| 配置入口 | App 设置页 + 姚广孝学习 | WebUI 三开关 |
 | 回写状态 | 写 `status.json` | 写 `module_status.json` |
 
 **关键约束：APK 不申请 root，不直接改 `/data/adb`。** 所有跨边界动作都走 App `filesDir/learn/` 的文件；模块用 root 读写这个目录。这样 App 被卸载、模块被卸载都不会互相拖死。
@@ -189,7 +189,7 @@ com.demo.app	42	no-l0-l1	1764163200	0
 
 | 新功能 | 用户看到什么 | 联动动作 | 默认 |
 | --- | --- | --- | --- |
-| **学习中心** | 探针状态、已学/候选/队列、上次学习、模块导入状态 | 读 `status.json` + `module_status.json` | 开 |
+| **姚广孝学习** | 探针状态、已学/候选/队列、上次学习、模块导入状态 | 读 `status.json` + `module_status.json` | 开 |
 | **学习当前 App** | 一键对当前前台包跑 L0/L1 | 写候选，不读 dex | 开 |
 | **深度补扫** | “仅充电 + 熄屏 + 空闲，每天最多 1 个” | 入 JobScheduler 队列；完成写 `learned.tsv` | 关（M12-B） |
 | **自动导入** | “确认后自动交给模块” | App 写 `learned.tsv`；模块开机/手动导入 | 开 |
@@ -215,7 +215,7 @@ com.demo.app	42	no-l0-l1	1764163200	0
 - 性能底座先修：`Scoring` 正则缓存、`SnapshotMapper` 子节点 `break` 漏兄弟、`SuggestStore` 主线程整文件写、`markAlive` 5 秒写盘节流。
 - 验收：现有 72 项靶场不回归；App 可启动、可开无障碍、可读写 7 个文件。
 
-### M12-A：L0 + L1 + 学习中心（3–4 人日）
+### M12-A：L0 + L1 + 姚广孝学习（3–4 人日）
 
 - `SdkCatalog`：`assets/learn/sdk_domains.tsv`，SDK 类名前缀 → 域名。
 - `LearnProbe`：只在 `TYPE_WINDOW_STATE_CHANGED` 跑；复用已有节点快照，只读 `viewIdResourceName` / `className` / 包名。
@@ -301,7 +301,7 @@ com.demo.app	42	no-l0-l1	1764163200	0
 
 | 产物 | 版本 | 说明 |
 | --- | --- | --- |
-| APK | `0.3.1-m12` / versionCode 15 | 学习中心 + L0/L1 + 联动；L2 未接入 |
+| APK | `0.3.1-m12` / versionCode 15 | 姚广孝学习 + L0/L1 + 联动；L2 未接入 |
 | 模块 | `v1.8.3` / versionCode 10086 | 联动配置、request、module_status 回写 |
 | 规则 | 不改 base/boost/white | 学习结果只进 `learned.txt` |
 | GitHub | 只推源码 | 不发布 APK 或带 APK 的包 |
@@ -329,7 +329,7 @@ com.demo.app	42	no-l0-l1	1764163200	0
 先做 **M12-0 + M12-A**，不要一上来就写 L2：
 
 1. 先把 7 个文件契约和 `isAccessibilityTool` 修好。
-2. 先让 L0/L1 在学习中心跑起来，模块能导入、WebUI 能看到状态。
+2. 先让 L0/L1 在姚广孝学习跑起来，模块能导入、WebUI 能看到状态。
 3. 真机跑一周，确认不发烫、不误伤、候选质量可接受，再开 L2。
 4. L2 默认“仅充电空闲、每天 1 个 App”，先观察两周再考虑放宽。
 
@@ -339,6 +339,6 @@ com.demo.app	42	no-l0-l1	1764163200	0
 
 ## 十二、下一步
 
-- 确认本计划后，先落 M12-0：文件契约、`isAccessibilityTool`、学习中心空壳、模块 `import-learn` 接真实文件。
-- 再落 M12-A：L0/L1 + 候选确认 + 学习中心完整交互。
+- 确认本计划后，先落 M12-0：文件契约、`isAccessibilityTool`、姚广孝学习空壳、模块 `import-learn` 接真实文件。
+- 再落 M12-A：L0/L1 + 候选确认 + 姚广孝学习完整交互。
 - L2 单独排期，不阻塞 m12 首发。

@@ -1,6 +1,6 @@
 id=yaoguangxiao_boss
 name=姚广孝 BOSS
-version=v1.8.3
-versionCode=10086
+version=v1.8.4
+versionCode=10087
 author=DoubaoWork
-description=去广告·跳广告，hosts 规则共 15615 条（精选 251 + 增强 15364）。v1.8.3 内置 APK 升级到 0.3.1-m12（学习中心、L0 界面探针、L1 清单探针、候选确认）；模块新增 learn_config/module_status/learn_request 联动、WebUI 显示模块导入结果，其余保持 P0。KSU 4.2.0。仅供学习参考。
+description=去广告·跳广告，hosts 规则共 15615 条（精选 251 + 增强 15364）。v1.8.4 内置 APK 升级到 0.3.2-m13（姚广孝学习、L0/L1 探针、候选确认、联动协议 v2）；模块新增 App 心跳、请求回执、导入事务与 WebUI 一键同步。KSU 4.2.0。仅供学习参考。

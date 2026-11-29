@@ -34,6 +34,7 @@ APP_CONFIG="$APP_LEARN_DIR/learn_config.json"
 APP_MODULE_STATUS="$APP_LEARN_DIR/module_status.json"
 APP_REQUEST="$APP_LEARN_DIR/learn_request.json"
 LAST_IMPORT_FILE="$MODDIR/state/last_import"
+LAST_IMPORT_AT_FILE="$MODDIR/state/last_import_at"
 LOG_FILE="$MODDIR/logs/apply.log"
 # 兼容 system-as-root / 传统分区两种布局
 if [ -f /system/etc/hosts ]; then
@@ -327,6 +328,14 @@ do_status() {
   echo "深度补扫: $(deep_on && echo '开（仅充电+熄屏+空闲）' || echo '关')"
   echo "自动写入: $( [ -f "$MODDIR/state/learn_auto" ] && echo '开' || echo '关（只收集）' )"
   echo "App 学习引擎: $( [ -f "$APP_STATUS" ] && echo '就绪' || echo '未接入' )"
+  if [ -f "$APP_STATUS" ]; then
+    appat=$(stat -c %Y "$APP_STATUS" 2>/dev/null || echo 0)
+    now=$(date +%s 2>/dev/null || echo 0)
+    appage=0
+    case "$appat" in ''|*[!0-9]*) appat=0 ;; esac
+    [ "$appat" -gt 0 ] && [ "$now" -ge "$appat" ] && appage=$((now - appat))
+    echo "App 心跳: ${appage}s 前"
+  fi
   echo "学习候选: $(count_cand)  队列: $(count_queue)  已确认: $(count_valid "$LEARNED_LIST")"
   echo "上次导入: $(cat "$LAST_IMPORT_FILE" 2>/dev/null || echo '从未')"
 }
@@ -348,25 +357,54 @@ do_ui_status() {
   probe=$(probe_on && echo 1 || echo 0)
   deep=$(deep_on && echo 1 || echo 0)
   imp=$(import_on && echo 1 || echo 0)
-  appready=$( [ -f "$APP_STATUS" ] && echo 1 || echo 0 )
   q=$(count_queue)
   lastimp=$(cat "$LAST_IMPORT_FILE" 2>/dev/null | tr -d '\r\n' | head -c 32)
   [ -n "$lastimp" ] || lastimp="-"
+
+  now=$(date +%s 2>/dev/null || echo 0)
+  appat=$(stat -c %Y "$APP_STATUS" 2>/dev/null || echo 0)
+  case "$appat" in ''|*[!0-9]*) appat=0 ;; esac
+  appage=0
+  [ "$appat" -gt 0 ] && [ "$now" -ge "$appat" ] && appage=$((now - appat))
+  appfresh=0
+  [ "$appat" -gt 0 ] && [ "$appage" -le 90 ] && appfresh=1
+  apppid=$(pidof com.wumisc.skipper 2>/dev/null | awk '{print $1}' | head -1)
+  if [ -z "$apppid" ] && command -v ps >/dev/null 2>&1; then
+    apppid=$(ps -A 2>/dev/null | grep -w com.wumisc.skipper | grep -v grep | awk '{print $2}' | head -1)
+  fi
+  apprun=0
+  [ -n "$apppid" ] && apprun=1
+  appready=0
+  [ "$appfresh" = 1 ] && [ "$apprun" = 1 ] && appready=1
+  appver=$(sed -n 's/.*"appVersion":"\([^"]*\)".*/\1/p' "$APP_STATUS" 2>/dev/null | head -1)
+  [ -n "$appver" ] || appver="-"
+  reqpending=0
+  [ -f "$APP_REQUEST" ] && reqpending=1
+
   modver=$(sed -n 's/.*"moduleVersion":"\([^"]*\)".*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
   modtotal=$(sed -n 's/.*"totalLearned":\([0-9]*\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
   modnew=$(sed -n 's/.*"newCount":\([0-9]*\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
   modat=$(sed -n 's/.*"lastImportAt":\([0-9]*\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
+  modatt=$(sed -n 's/.*"lastAttemptAt":\([0-9]*\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
   modmounted=$(sed -n 's/.*"mounted":\(true\|false\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
+  modok=$(sed -n 's/.*"ok":\(true\|false\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
+  modauto=$(sed -n 's/.*"autoApply":\(true\|false\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
+  lastok=1
+  [ "$modok" = false ] && lastok=0
   [ -n "$modtotal" ] || modtotal=0
   [ -n "$modnew" ] || modnew=0
   [ -n "$modat" ] || modat=0
+  [ -n "$modatt" ] || modatt=$modat
   [ -n "$modmounted" ] || modmounted=false
-  printf '{"state":"%s","mounted":"%s","rules":%s,"base":%s,"boost":%s,"boostOn":%s,"custom":%s,"white":%s,"learned":%s,"cand":%s,"learnAuto":%s,"probe":%s,"deep":%s,"importAuto":%s,"appReady":%s,"queue":%s,"lastImport":"%s","moduleVersion":"%s","moduleTotal":%s,"moduleNew":%s,"moduleAt":%s,"moduleMounted":%s,"time":"%s"}\n' \
+  [ -n "$modauto" ] || { [ "$auto" = 1 ] && modauto=true || modauto=false; }
+
+  printf '{"schema":2,"link":2,"state":"%s","mounted":"%s","rules":%s,"base":%s,"boost":%s,"boostOn":%s,"custom":%s,"white":%s,"learned":%s,"cand":%s,"learnAuto":%s,"probe":%s,"deep":%s,"importAuto":%s,"appReady":%s,"appRunning":%s,"appFresh":%s,"appAge":%s,"appAt":%s,"appVersion":"%s","reqPending":%s,"queue":%s,"lastImport":"%s","lastImportOk":%s,"lastAttemptAt":%s,"moduleVersion":"%s","moduleTotal":%s,"moduleNew":%s,"moduleAt":%s,"moduleMounted":%s,"moduleAutoApply":%s,"time":"%s"}\n' \
     "$(state_on)" "$m" "$rcnt" "$(count_get base || count_valid "$BASE_LIST")" "$bcnt" \
     "$( [ -f "$FLAG_BOOST_OFF" ] && echo 0 || echo 1 )" \
     "$ccnt" "$(count_get white || count_valid "$WHITE_LIST")" "$learned" "$cand" "$auto" \
-    "$probe" "$deep" "$imp" "$appready" "$q" "$lastimp" \
-    "$modver" "$modtotal" "$modnew" "$modat" "$modmounted" \
+    "$probe" "$deep" "$imp" "$appready" "$apprun" "$appfresh" "$appage" "$appat" "$appver" "$reqpending" "$q" "$lastimp" \
+    "$lastok" "$modatt" \
+    "$modver" "$modtotal" "$modnew" "$modat" "$modmounted" "$modauto" \
     "$(date '+%H:%M:%S')"
 }
 
@@ -468,27 +506,35 @@ write_learn_config() {
   auto_import=$(import_on && echo true || echo false)
   auto_apply=$([ -f "$MODDIR/state/learn_auto" ] && echo true || echo false)
   now=$(date +%s 2>/dev/null || echo 0)
-  printf '{"schema":1,"probe":%s,"deep":%s,"autoImport":%s,"autoApply":%s,"deepMaxPerDay":1,"thermalLimit":2,"updatedAt":%s}\n' \
+  printf '{"schema":2,"link":2,"probe":%s,"deep":%s,"autoImport":%s,"autoApply":%s,"deepMaxPerDay":1,"thermalLimit":2,"updatedAt":%s}\n' \
     "$probe" "$deep" "$auto_import" "$auto_apply" "$now" > "$APP_CONFIG.tmp" 2>/dev/null || return 0
   mv "$APP_CONFIG.tmp" "$APP_CONFIG" 2>/dev/null
   fix_app_owner "$APP_CONFIG"
   return 0
 }
 
-# import-learn 成功后回写 module_status.json，App 学习中心只读展示。
+# import-learn 后回写 module_status.json。
+# ok=1 表示 App 学习结果已成功读取并完成合并；ok=0 时保留上一次成功的 lastImportAt。
 write_module_status() {
   [ -d "$APP_LEARN_DIR" ] || return 0
   err=$(json_escape "${1:-}")
   new=${2:-0}
+  ok=${3:-0}
+  case "$ok" in 1|true) ok=true ;; *) ok=false ;; esac
   total=$(count_valid "$LEARNED_LIST")
   rules=$(count_get rules || count_rules)
   mounted=false
   is_mounted && mounted=true
+  auto=false
+  [ -f "$MODDIR/state/learn_auto" ] && auto=true
   modver=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -1)
-  [ -n "$modver" ] || modver=v1.8.3
+  [ -n "$modver" ] || modver=unknown
   now=$(date +%s 2>/dev/null || echo 0)
-  printf '{"schema":1,"moduleVersion":"%s","lastImportAt":%s,"newCount":%s,"totalLearned":%s,"mounted":%s,"rules":%s,"error":"%s"}\n' \
-    "$modver" "$now" "$new" "$total" "$mounted" "$rules" "$err" > "$APP_MODULE_STATUS.tmp" 2>/dev/null || return 0
+  last_at=$(cat "$LAST_IMPORT_AT_FILE" 2>/dev/null | tr -dc '0-9')
+  [ -n "$last_at" ] || last_at=0
+  [ "$ok" = true ] && last_at=$now
+  printf '{"schema":2,"link":2,"moduleVersion":"%s","lastImportAt":%s,"lastAttemptAt":%s,"ok":%s,"newCount":%s,"totalLearned":%s,"mounted":%s,"autoApply":%s,"rules":%s,"error":"%s"}\n' \
+    "$modver" "$last_at" "$now" "$ok" "$new" "$total" "$mounted" "$auto" "$rules" "$err" > "$APP_MODULE_STATUS.tmp" 2>/dev/null || return 0
   mv "$APP_MODULE_STATUS.tmp" "$APP_MODULE_STATUS" 2>/dev/null
   fix_app_owner "$APP_MODULE_STATUS"
   return 0
@@ -528,8 +574,9 @@ is_whitelisted() {
 }
 
 do_import_learn() {
+  force_apply=${1:-}
   if [ ! -f "$APP_LEARNED" ]; then
-    write_module_status "未找到 App 学习结果" 0
+    write_module_status "未找到 App 学习结果" 0 0
     echo "ERR 未找到 App 学习结果：$APP_LEARNED"
     echo "     App 学习引擎（m12）首次运行后才会生成；旧版只有 lists/learned.txt。"
     return 1
@@ -537,6 +584,9 @@ do_import_learn() {
 
   mkdir -p "$MODDIR/state" 2>/dev/null
   [ -f "$LEARNED_LIST" ] || : > "$LEARNED_LIST"
+  # 事务式合并：先写 .new，全部校验通过后再一次 rename，失败不碰原文件。
+  merged="$LEARNED_LIST.new.$$"
+  cp "$LEARNED_LIST" "$merged" 2>/dev/null || : > "$merged"
   new=0
   while IFS='	' read -r d rest; do
     d=$(normalize "$d")
@@ -547,26 +597,38 @@ do_import_learn() {
     case "$d" in *.*) ;; *) continue ;; esac
     is_protected_domain "$d" && continue
     is_whitelisted "$d" && continue
-    grep -qxF "$d" "$LEARNED_LIST" 2>/dev/null && continue
-    append_line "$LEARNED_LIST" "$d"
+    grep -qxF "$d" "$merged" 2>/dev/null && continue
+    append_line "$merged" "$d"
     new=$((new + 1))
   done < "$APP_LEARNED"
 
   # 上限 2000：保留最近写入的（旧文件在前，新导入在后）
-  if [ "$(grep -vc -E '^[[:space:]]*$|^[[:space:]]*#' "$LEARNED_LIST" 2>/dev/null || echo 0)" -gt 2000 ]; then
-    grep -v -E '^[[:space:]]*$|^[[:space:]]*#' "$LEARNED_LIST" 2>/dev/null | tail -n 2000 > "$LEARNED_LIST.tmp" 2>/dev/null
-    mv "$LEARNED_LIST.tmp" "$LEARNED_LIST" 2>/dev/null
+  if [ "$(grep -vc -E '^[[:space:]]*$|^[[:space:]]*#' "$merged" 2>/dev/null || echo 0)" -gt 2000 ]; then
+    grep -v -E '^[[:space:]]*$|^[[:space:]]*#' "$merged" 2>/dev/null | tail -n 2000 > "$merged.trim" 2>/dev/null
+    mv "$merged.trim" "$merged" 2>/dev/null
+  fi
+
+  if [ "$new" -gt 0 ]; then
+    mkdir -p "$MODDIR/state/backup" 2>/dev/null
+    cp "$LEARNED_LIST" "$MODDIR/state/backup/learned-$(date +%s 2>/dev/null || echo 0)-$$.txt" 2>/dev/null
+    mv "$merged" "$LEARNED_LIST" 2>/dev/null || { rm -f "$merged"; write_module_status "写入 learned.txt 失败" 0 0; echo "ERR 写入 learned.txt 失败"; return 1; }
+  else
+    rm -f "$merged" 2>/dev/null
+  fi
+
+  applied=0
+  if [ "$force_apply" = "apply" ] || [ -f "$MODDIR/state/learn_auto" ]; then
+    if [ ! -f "$FLAG_OFF" ]; then
+      build_hosts && mount_hosts && applied=1
+    fi
   fi
 
   date '+%Y-%m-%d %H:%M:%S' > "$LAST_IMPORT_FILE" 2>/dev/null
+  date +%s > "$LAST_IMPORT_AT_FILE" 2>/dev/null
   write_counts >/dev/null 2>&1
-
-  if [ "$new" -gt 0 ] && [ -f "$MODDIR/state/learn_auto" ] && [ ! -f "$FLAG_OFF" ]; then
-    build_hosts && mount_hosts
-  fi
-
-  write_module_status "" "$new"
+  write_module_status "" "$new" 1
   echo "OK 导入完成：新增 $new 条，已确认 $(count_valid "$LEARNED_LIST") 条"
+  [ "$applied" = 1 ] && echo "OK hosts 已重新生成并挂载"
   return 0
 }
 
@@ -578,7 +640,7 @@ learn_now() {
   pkg="${1:-}"
   nonce="$(date +%s 2>/dev/null || echo 0)-$$"
   now=$(date +%s 2>/dev/null || echo 0)
-  printf '{"schema":1,"action":"learn_now","pkg":"%s","nonce":"%s","at":%s}\n' \
+  printf '{"schema":2,"link":2,"action":"learn_now","pkg":"%s","nonce":"%s","at":%s}\n' \
     "$pkg" "$nonce" "$now" > "$APP_REQUEST.tmp" 2>/dev/null || {
       echo "ERR 写入学习请求失败"; return 1;
     }
@@ -821,7 +883,8 @@ case "$1" in
                write_learn_config ;;
   learn-now)   learn_now "$2" ;;
   learn-config) write_learn_config; echo "OK 已同步 learn_config.json" ;;
-  import-learn) do_import_learn ;;
+  import-learn) do_import_learn "$2" ;;
+  sync-learn)   write_learn_config; do_import_learn apply ;;
   learn)       sh "$MODDIR/bin/adlearn" "$2" ;;
   update)      do_update ;;
   update-info) do_update_info ;;
@@ -846,7 +909,7 @@ case "$1" in
     echo "  ygb status | ui-status | learn-status | mounted | build | apply | on | off | boost-on/off"
     echo "  ygb add <域名> | del <域名> | white-add <域名> | white-del <域名>"
     echo "  ygb learn-probe-on/off | learn-deep-on/off | learn-import-on/off | learn-mode off|manual|charging|always"
-    echo "  ygb learn-config | learn-list | learn-cand | learn-ignore <域名> | learn-clear | learn-auto-on/off | import-learn | learn-now [包名]"
+    echo "  ygb learn-config | learn-list | learn-cand | learn-ignore <域名> | learn-clear | learn-auto-on/off | import-learn [apply] | sync-learn | learn-now [包名]"
     echo "  ygb update | update-info | update-auto-on/off | update-url <https地址>"
     ;;
 esac

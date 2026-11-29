@@ -107,7 +107,7 @@ fun HomeScreen(
 
         Spacer(Modifier.height(12.dp))
         SkipperCard(onClick = onOpenLearn) {
-            CardTitle("学习中心", trailing = {
+            CardTitle("姚广孝学习", trailing = {
                 Text("进入", style = MiuixTheme.textStyles.footnote2, color = Gold)
             })
             Spacer(Modifier.height(8.dp))
@@ -122,10 +122,15 @@ fun HomeScreen(
                 if (learn.module.moduleVersion.isBlank()) {
                     "模块未连接；先装模块并重启一次"
                 } else {
-                    "模块 ${learn.module.moduleVersion} · 已导入 ${learn.module.totalLearned} 条"
+                    "模块 ${learn.module.moduleVersion} · 已导入 ${learn.module.totalLearned} 条" +
+                        if (!learn.module.ok) " · 上次同步失败" else ""
                 },
                 style = MiuixTheme.textStyles.footnote2,
-                color = secondaryTextColor(),
+                color = if (learn.module.moduleVersion.isNotBlank() && !learn.module.ok) {
+                    com.wumisc.skipper.ui.theme.Danger
+                } else {
+                    secondaryTextColor()
+                },
             )
         }
 
@@ -182,7 +187,7 @@ fun HomeScreen(
 @Composable
 private fun DiagnosticsCard(stats: RuntimeStats) {
     SkipperCard {
-        CardTitle("运行诊断")
+        CardTitle("姚广孝诊断")
         Spacer(Modifier.height(8.dp))
         Text(
             "事件 ${stats.events} · 状态 ${stats.stateEvents} · 内容 ${stats.contentEvents}",
@@ -238,7 +243,7 @@ private fun Header(connected: Boolean, alive: Boolean) {
     val label = when {
         !connected -> "未连接"
         !alive -> "等待心跳"
-        else -> "运行中"
+        else -> "姚广孝发力中"
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

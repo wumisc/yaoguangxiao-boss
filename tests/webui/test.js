@@ -75,7 +75,7 @@ function fakeYgb(state) {
   return (cmd) => {
     if (/echo YGB_READY/.test(cmd)) return 'YGB_READY\n';
     if (/for d in/.test(cmd)) return 'YGB_DIR=/data/adb/modules/yaoguangxiao_boss\n';
-    if (/module\.prop/.test(cmd)) return 'version=v1.8.5\n';
+    if (/module\.prop/.test(cmd)) return 'version=v1.8.6\n';
     const status = () => ({
       schema: 2, link: 2, state: state.on, mounted: state.on === 'on' ? 'yes' : 'no',
       rules: state.on === 'on' ? state.rules : 0, base: state.base,
@@ -90,13 +90,13 @@ function fakeYgb(state) {
       appRunning: state.appRunning || 0,
       appFresh: state.appFresh === undefined ? 1 : state.appFresh,
       appAge: state.appAge === undefined ? 1 : state.appAge,
-      appVersion: state.appVersion || '0.3.3-m14',
+      appVersion: state.appVersion || '0.4.0-m15',
       reqPending: state.reqPending || 0,
       queue: state.queue || 0,
       lastImport: state.lastImport || '-',
       lastImportOk: state.lastImportOk === undefined ? 1 : state.lastImportOk,
       lastAttemptAt: 0,
-      moduleVersion: 'v1.8.5',
+      moduleVersion: 'v1.8.6',
       moduleTotal: 3,
       moduleNew: 0,
       moduleAt: 1764300000,

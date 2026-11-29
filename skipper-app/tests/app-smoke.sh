@@ -10,7 +10,7 @@ chk(){ if eval "$2" >/dev/null 2>&1; then ok "$1"; else no "$1"; fi; }
 
 JAVA_HOME=${JAVA_HOME:-/home/user/jdk21}
 export JAVA_HOME
-GRADLE="./gradlew --offline --console=plain"
+GRADLE="./gradlew --console=plain"
 AAPT2=${AAPT2:-/home/user/android-sdk/build-tools/36.0.0/aapt2}
 APK=app/build/outputs/apk/release/app-release.apk
 
@@ -49,8 +49,9 @@ echo "== 3. 包体关键断言 =="
 if [ -x "$AAPT2" ] && [ -s "$APK" ]; then
   BADGING=$("$AAPT2" dump badging "$APK" 2>/dev/null | head -1)
   echo "  $BADGING"
-  if printf '%s' "$BADGING" | grep -q "versionCode='17'"; then ok "versionCode=17"; else no "versionCode=17"; fi
-  if printf '%s' "$BADGING" | grep -q "versionName='0.3.3-m14'"; then ok "versionName=0.3.3-m14"; else no "versionName=0.3.3-m14"; fi
+  if printf '%s' "$BADGING" | grep -q "versionCode='18'"; then ok "versionCode=18"; else no "versionCode=18"; fi
+  if printf '%s' "$BADGING" | grep -q "versionName='0.4.0-m15'"; then ok "versionName=0.4.0-m15"; else no "versionName=0.4.0-m15"; fi
+  if "$AAPT2" dump badging "$APK" 2>/dev/null | grep -q "minSdkVersion:'33'"; then ok "minSdkVersion=33（液态玻璃库要求）"; else no "minSdkVersion=33（液态玻璃库要求）"; fi
   if printf '%s' "$BADGING" | grep -q "name='com.wumisc.skipper'"; then ok "包名 com.wumisc.skipper"; else no "包名 com.wumisc.skipper"; fi
   chk "未申请 INTERNET" "! \"$AAPT2\" dump badging '$APK' 2>/dev/null | grep -q 'android.permission.INTERNET'"
   chk "未申请 QUERY_ALL_PACKAGES" "! \"$AAPT2\" dump badging '$APK' 2>/dev/null | grep -q 'QUERY_ALL_PACKAGES'"

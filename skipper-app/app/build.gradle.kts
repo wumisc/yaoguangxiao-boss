@@ -21,6 +21,8 @@ kotlin {
             implementation(compose.ui)
             implementation(compose.animation)
             implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.4")
+            implementation("com.github.wumisc:liquid-glass-navbar:1.1.3")
+            implementation(compose.materialIconsExtended)
             implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.4")
             implementation("androidx.activity:activity-compose:1.12.0")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
@@ -34,10 +36,10 @@ android {
 
     defaultConfig {
         applicationId = "com.wumisc.skipper"
-        minSdk = 29
+        minSdk = 33
         targetSdk = 37
-        versionCode = 17
-        versionName = "0.3.3-m14"
+        versionCode = 18
+        versionName = "0.4.0-m15"
     }
 
     buildTypes {

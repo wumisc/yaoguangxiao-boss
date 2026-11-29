@@ -9,16 +9,23 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -30,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,8 +45,6 @@ import com.wumisc.skipper.data.Settings
 import com.wumisc.skipper.data.SkipHit
 import com.wumisc.skipper.engine.RulePack
 import com.wumisc.skipper.graph
-import com.wumisc.skipper.ui.components.onSurfaceColor
-import com.wumisc.skipper.ui.components.secondaryTextColor
 import com.wumisc.skipper.ui.home.HomeScreen
 import com.wumisc.skipper.ui.learn.LearnCenterScreen
 import com.wumisc.skipper.ui.log.LogScreen
@@ -48,11 +54,21 @@ import com.wumisc.skipper.ui.settings.SettingsScreen
 import com.wumisc.skipper.ui.theme.Gold
 import com.wumisc.skipper.util.isThisWeek
 import com.wumisc.skipper.util.isToday
+import io.github.wumisc.liquidglass.GlassStyle
+import io.github.wumisc.liquidglass.LiquidGlassNavBar
+import io.github.wumisc.liquidglass.NavItem
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private enum class Tab(val label: String) { HOME("首页"), RULES("规则"), LOG("记录"), SETTINGS("设置") }
+
+private val NAV_ITEMS = listOf(
+    NavItem(Icons.Filled.Home, "首页"),
+    NavItem(Icons.Filled.List, "规则"),
+    NavItem(Icons.Filled.Notifications, "记录"),
+    NavItem(Icons.Filled.Settings, "设置"),
+)
 
 @Composable
 fun AppRoot(versionName: String) {
@@ -94,7 +110,12 @@ fun AppRoot(versionName: String) {
             )
             .systemBarsPadding(),
     ) {
-        Column(Modifier.fillMaxSize()) {
+        val navVisible = !showDebug && !showLearn
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(bottom = if (navVisible) 96.dp else 0.dp),
+        ) {
             Box(Modifier.weight(1f)) {
                 if (showDebug) {
                     DebugScreen(
@@ -211,43 +232,47 @@ fun AppRoot(versionName: String) {
                     )
                 }
             }
-            if (!showDebug && !showLearn) BottomBar(current = tab, onSelect = { tab = it })
         }
-    }
-}
-
-@Composable
-private fun BottomBar(current: Int, onSelect: (Int) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.92f))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Tab.entries.forEachIndexed { index, item ->
-            val active = index == current
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clickable { onSelect(index) }
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    item.label,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = if (active) Gold else secondaryTextColor(),
-                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                )
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    Modifier
-                        .height(3.dp)
-                        .fillMaxWidth(if (active) 0.22f else 0f)
-                        .background(Gold),
-                )
-            }
+        if (navVisible) {
+            LiquidGlassNavBar(
+                items = NAV_ITEMS,
+                selectedIndex = tab,
+                onItemSelected = { tab = it },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                style = GlassStyle.Default.copy(
+                    height = 66.dp,
+                    cornerRadius = 33.dp,
+                    horizontalPadding = 24.dp,
+                    tint = Color.White.copy(alpha = 0.55f),
+                    contentColor = Color(0xFF141416),
+                    indicatorColor = Gold.copy(alpha = 0.22f),
+                    indicatorCornerRadius = 24.dp,
+                ),
+                tabContent = { _, item, selected ->
+                    Column(
+                        modifier = Modifier.fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = item.label,
+                            tint = if (selected) Gold else Color(0xFF44474A).copy(alpha = 0.62f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            item.label,
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = if (selected) Gold else Color(0xFF44474A).copy(alpha = 0.55f),
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        )
+                    }
+                },
+            )
         }
     }
 }

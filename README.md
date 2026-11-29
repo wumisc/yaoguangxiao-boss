@@ -3,6 +3,10 @@
 > 去广告 · 跳广告 · 杀掉一切广告
 > 基于 KernelSU 4.2.0 的 hosts 规则拦截模块，仅供学习参考。
 
+## v1.8.6 / APK 0.4.0-m15（2026-11-30）
+
+底部导航升级为 `liquid-glass-navbar` 1.1.3 的液态玻璃悬浮胶囊：实时模糊背景、边缘折射/色散、选中胶囊弹簧跟手，四个 Tab 带图标 + 文字，OLED 防烧屏微移默认开启。因为库要求 minSdk 33，APK 的 minSdk 从 29 提升到 33；保留 m14 的姚广孝学习总开关与姚广孝诊断开关。详见 `docs/SKIPPER-M15-NAVBAR.md`。
+
 ## v1.8.5 / APK 0.3.3-m14（2026-11-30）
 
 新增两个共享开关：**姚广孝学习总开关**与**姚广孝诊断**。App 设置页、姚广孝学习页和 KSU WebUI 三处都可操作，状态写入 `learn_config.json`（`learnEnabled` / `diag` 字段），由 App FileObserver 实时重载。关掉学习总开关后：App 不跑探针、不接受手动学习、模块不导入新域名，但已有规则和 hosts 拦截继续生效；关掉诊断后：App 不统计事件/节点/未命中原因，诊断卡只显示关闭状态。详见 `docs/SKIPPER-M14-SWITCHES.md`。

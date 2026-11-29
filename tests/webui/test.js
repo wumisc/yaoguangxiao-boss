@@ -3,7 +3,11 @@ const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 
-const APP = path.join(__dirname, '../../姚广孝BOSS/webroot/app.js');
+const APP_CANDIDATES = [
+  path.join(__dirname, '../../姚广孝BOSS/webroot/app.js'),
+  path.join(__dirname, '../../webroot/app.js')
+];
+const APP = APP_CANDIDATES.find(p => fs.existsSync(p)) || APP_CANDIDATES[0];
 const SRC = fs.readFileSync(APP, 'utf8');
 
 function makeEl(id) {

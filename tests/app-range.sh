@@ -56,6 +56,19 @@ if [ "${PKG_HITS:-0}" -ge 1 ]; then ok "包名引用还在"; else no "包名引�
 rm -rf "$TMPDEX"
 chk "图标资源存在" "unzip -l \"$APK\" | grep -qE 'res/.*\.png'"
 
+PACK=$(mktemp -d)
+unzip -o -j "$APK" "assets/rules/imported.tsv" -d "$PACK" >/dev/null 2>&1
+if [ -f "$PACK/imported.tsv" ]; then
+  ROWS=$(grep -vc '^#' "$PACK/imported.tsv")
+  ok "专项规则包在 assets 里（$ROWS 个包）"
+  if [ "$ROWS" -ge 40 ] && [ "$ROWS" -le 400 ]; then ok "专项包规模合理"; else no "专项包规模合理（实际 $ROWS）"; fi
+  if grep -qiE '登录|支付|注册' "$PACK/imported.tsv"; then no "专项包不含危险语义"; else ok "专项包不含危险语义"; fi
+  if grep -qiE 'hosts|block|屏蔽' "$PACK/imported.tsv"; then no "专项包不含屏蔽语义"; else ok "专项包不含屏蔽语义"; fi
+else
+  no "专项规则包在 assets 里"
+fi
+rm -rf "$PACK"
+
 echo "== 6. 签名与体积"
 chk "签名可校验" "'$APKSIGNER' verify --print-certs \"$APK\" >/dev/null 2>&1"
 SIZE=$(stat -c%s "$APK")

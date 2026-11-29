@@ -80,11 +80,27 @@ class LearnStore(private val context: Context) {
     /** 只读当前配置，不触发磁盘。 */
     fun config(): LearnConfig = config
 
+    fun learnEnabled(): Boolean = config.learnEnabled
+
+    fun diagEnabled(): Boolean = config.diag
+
     @Synchronized
     fun setConfig(next: LearnConfig) {
         config = next.copy(updatedAt = System.currentTimeMillis() / 1000)
         publish()
         scope.launch { writeConfig() }
+    }
+
+    @Synchronized
+    fun setLearnEnabled(on: Boolean) {
+        if (config.learnEnabled == on) return
+        setConfig(config.copy(learnEnabled = on))
+    }
+
+    @Synchronized
+    fun setDiag(on: Boolean) {
+        if (config.diag == on) return
+        setConfig(config.copy(diag = on))
     }
 
     @Synchronized
@@ -97,6 +113,7 @@ class LearnStore(private val context: Context) {
     /** 记一批同一窗口/同一清单命中的 SDK。同一批内同一域名只算一次。 */
     @Synchronized
     fun record(pkg: String, versionCode: Long, hits: List<SdkEntry>, source: String, force: Boolean = false) {
+        if (!config.learnEnabled) return
         if ((!config.probe && !force) || pkg.isBlank() || hits.isEmpty()) return
         val nowSec = System.currentTimeMillis() / 1000
         val unique = LinkedHashMap<String, SdkEntry>()
@@ -150,6 +167,7 @@ class LearnStore(private val context: Context) {
     /** 无 L0/L1 命中时把包放进 L2 队列；同包同版本只排一次。 */
     @Synchronized
     fun enqueue(pkg: String, versionCode: Long, reason: String = "no-l0-l1") {
+        if (!config.learnEnabled) return
         if (pkg.isBlank()) return
         if (queue.any { it.pkg == pkg && it.versionCode == versionCode }) return
         queue = (queue + LearnQueueItem(pkg, versionCode, reason, System.currentTimeMillis() / 1000))
@@ -295,6 +313,8 @@ class LearnStore(private val context: Context) {
         if (!configFile.exists()) return LearnConfig()
         val o = JSONObject(configFile.readText())
         LearnConfig(
+            learnEnabled = o.optBoolean("learnEnabled", true),
+            diag = o.optBoolean("diag", true),
             probe = o.optBoolean("probe", true),
             deep = o.optBoolean("deep", false),
             autoImport = o.optBoolean("autoImport", true),
@@ -309,7 +329,10 @@ class LearnStore(private val context: Context) {
 
     private fun writeConfigBlocking(cfg: LearnConfig) {
         val o = JSONObject()
-            .put("schema", 1)
+            .put("schema", 2)
+            .put("link", 2)
+            .put("learnEnabled", cfg.learnEnabled)
+            .put("diag", cfg.diag)
             .put("probe", cfg.probe)
             .put("deep", cfg.deep)
             .put("autoImport", cfg.autoImport)
@@ -357,6 +380,8 @@ class LearnStore(private val context: Context) {
             .put("running", true)
             .put("phase", "idle")
             .put("heartbeatAt", lastHeartbeatAt)
+            .put("learnEnabled", snapshot.config.learnEnabled)
+            .put("diag", snapshot.config.diag)
             .put("probe", snapshot.config.probe)
             .put("deep", snapshot.config.deep)
             .put("queue", snapshot.queue.size)

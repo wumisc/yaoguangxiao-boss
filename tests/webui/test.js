@@ -75,12 +75,14 @@ function fakeYgb(state) {
   return (cmd) => {
     if (/echo YGB_READY/.test(cmd)) return 'YGB_READY\n';
     if (/for d in/.test(cmd)) return 'YGB_DIR=/data/adb/modules/yaoguangxiao_boss\n';
-    if (/module\.prop/.test(cmd)) return 'version=v1.8.4\n';
+    if (/module\.prop/.test(cmd)) return 'version=v1.8.5\n';
     const status = () => ({
       schema: 2, link: 2, state: state.on, mounted: state.on === 'on' ? 'yes' : 'no',
       rules: state.on === 'on' ? state.rules : 0, base: state.base,
       boost: state.on === 'on' ? state.boost : 0, boostOn: state.boostOn,
       custom: 0, white: 97, learned: 3, cand: 2, learnAuto: 0,
+      learnEnabled: state.learnEnabled === undefined ? 1 : (state.learnEnabled ? 1 : 0),
+      diag: state.diag === undefined ? 1 : (state.diag ? 1 : 0),
       probe: state.probe === undefined ? 1 : state.probe,
       deep: state.deep === undefined ? 1 : state.deep,
       importAuto: 1,
@@ -88,13 +90,13 @@ function fakeYgb(state) {
       appRunning: state.appRunning || 0,
       appFresh: state.appFresh === undefined ? 1 : state.appFresh,
       appAge: state.appAge === undefined ? 1 : state.appAge,
-      appVersion: state.appVersion || '0.3.2-m13',
+      appVersion: state.appVersion || '0.3.3-m14',
       reqPending: state.reqPending || 0,
       queue: state.queue || 0,
       lastImport: state.lastImport || '-',
       lastImportOk: state.lastImportOk === undefined ? 1 : state.lastImportOk,
       lastAttemptAt: 0,
-      moduleVersion: 'v1.8.4',
+      moduleVersion: 'v1.8.5',
       moduleTotal: 3,
       moduleNew: 0,
       moduleAt: 1764300000,
@@ -108,6 +110,10 @@ function fakeYgb(state) {
     if (/\slist$/.test(cmd)) return 'ad.test.com\n';
     if (/learn-cand/.test(cmd)) return 'adx.test.com\t2\tcom.a com.b\n';
     if (/\swhite$/.test(cmd)) return '# 白名单\n';
+    if (/learn-master-off/.test(cmd)) { state.learnEnabled = false; return 'OK 姚广孝学习总开关已关\n'; }
+    if (/learn-master-on/.test(cmd)) { state.learnEnabled = true; return 'OK 姚广孝学习总开关已开\n'; }
+    if (/diag-off/.test(cmd)) { state.diag = false; return 'OK 姚广孝诊断已关\n'; }
+    if (/diag-on/.test(cmd)) { state.diag = true; return 'OK 姚广孝诊断已开\n'; }
     if (/\soff$/.test(cmd)) { state.on = 'off'; return 'OK 拦截已暂停\n'; }
     if (/\son$/.test(cmd)) { state.on = 'on'; return 'OK 拦截已开启\n'; }
     if (/boost-off/.test(cmd)) { state.boostOn = 0; state.boost = 0; return 'OK\n'; }
@@ -244,6 +250,39 @@ function fakeYgb(state) {
     ctx.els.syncLearnBtn.click();
     await sleep(900);
     eq('S8 同步下发 sync-learn', ctx.cmds.some(c => /sync-learn$/.test(c.trim())), 'true');
+  }
+
+  // 场景 9：姚广孝学习总开关关闭
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, appReady: 1, learnEnabled: false, diag: true };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+    }));
+    await sleep(1200);
+    eq('S9 总开关显示关', ctx.els.learnMasterToggle._cls.has('on'), 'false');
+    eq('S9 探针禁用', ctx.els.probeToggle.disabled, 'true');
+    eq('S9 深度禁用', ctx.els.deepToggle.disabled, 'true');
+    eq('S9 学习按钮禁用', ctx.els.learnNowBtn.disabled, 'true');
+    eq('S9 导入按钮禁用', ctx.els.importLearnBtn.disabled, 'true');
+    eq('S9 同步按钮禁用', ctx.els.syncLearnBtn.disabled, 'true');
+    eq('S9 提示含总开关关', ctx.els.learnHint.textContent.indexOf('总开关 关') >= 0, 'true');
+    ctx.els.learnMasterToggle.click();
+    await sleep(900);
+    eq('S9 下发 learn-master-on', ctx.cmds.some(c => /learn-master-on$/.test(c.trim())), 'true');
+  }
+
+  // 场景 10：姚广孝诊断开关
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, appReady: 1, learnEnabled: true, diag: false };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+    }));
+    await sleep(1200);
+    eq('S10 诊断显示关', ctx.els.diagToggle._cls.has('on'), 'false');
+    eq('S10 提示含诊断关', ctx.els.learnHint.textContent.indexOf('诊断 关') >= 0, 'true');
+    ctx.els.diagToggle.click();
+    await sleep(900);
+    eq('S10 下发 diag-on', ctx.cmds.some(c => /diag-on$/.test(c.trim())), 'true');
   }
 
   console.log('\n==== WebUI 结果: PASS=' + pass + ' FAIL=' + fail + ' ====');

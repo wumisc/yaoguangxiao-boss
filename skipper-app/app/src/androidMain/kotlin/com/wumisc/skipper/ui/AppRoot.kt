@@ -119,6 +119,11 @@ fun AppRoot(versionName: String) {
                         onRemoveLearned = { graph.learn.removeLearned(it) },
                         onSetProbe = { graph.learn.setProbe(it) },
                         onSetAutoImport = { graph.learn.setAutoImport(it) },
+                        onSetLearnEnabled = { graph.learn.setLearnEnabled(it) },
+                        onSetDiag = { on ->
+                            graph.learn.setDiag(on)
+                            if (!on) graph.stats.reset()
+                        },
                         onRefresh = { graph.learn.refresh() },
                     )
                     return@Box
@@ -192,7 +197,14 @@ fun AppRoot(versionName: String) {
                     Tab.SETTINGS -> SettingsScreen(
                         settings = settings,
                         versionName = versionName,
+                        learnEnabled = learn.config.learnEnabled,
+                        diagEnabled = learn.config.diag,
                         onEdit = { block: (Settings) -> Settings -> graph.settings.edit(block) },
+                        onSetLearnEnabled = { graph.learn.setLearnEnabled(it) },
+                        onSetDiag = { on ->
+                            graph.learn.setDiag(on)
+                            if (!on) graph.stats.reset()
+                        },
                         onClearHistory = { graph.hits.clear() },
                         onOpenAccessibility = { openAccessibility(context) },
                         onOpenDebug = { showDebug = true },

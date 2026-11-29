@@ -103,7 +103,7 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(12.dp))
-        DiagnosticsCard(stats)
+        DiagnosticsCard(stats, enabled = learn.config.diag)
 
         Spacer(Modifier.height(12.dp))
         SkipperCard(onClick = onOpenLearn) {
@@ -119,14 +119,16 @@ fun HomeScreen(
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                if (learn.module.moduleVersion.isBlank()) {
+                if (!learn.config.learnEnabled) {
+                    "学习总开关已关 · 只保留已有结果"
+                } else if (learn.module.moduleVersion.isBlank()) {
                     "模块未连接；先装模块并重启一次"
                 } else {
                     "模块 ${learn.module.moduleVersion} · 已导入 ${learn.module.totalLearned} 条" +
                         if (!learn.module.ok) " · 上次同步失败" else ""
                 },
                 style = MiuixTheme.textStyles.footnote2,
-                color = if (learn.module.moduleVersion.isNotBlank() && !learn.module.ok) {
+                color = if (learn.module.moduleVersion.isNotBlank() && !learn.module.ok && learn.config.learnEnabled) {
                     com.wumisc.skipper.ui.theme.Danger
                 } else {
                     secondaryTextColor()
@@ -185,10 +187,20 @@ fun HomeScreen(
 }
 
 @Composable
-private fun DiagnosticsCard(stats: RuntimeStats) {
+private fun DiagnosticsCard(stats: RuntimeStats, enabled: Boolean) {
     SkipperCard {
         CardTitle("姚广孝诊断")
         Spacer(Modifier.height(8.dp))
+        if (!enabled) {
+            Text("诊断已关闭", style = MiuixTheme.textStyles.body1, color = onSurfaceColor())
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "到「设置 → 姚广孝功能」打开；关闭期间不统计事件和节点，也不增加开销。",
+                style = MiuixTheme.textStyles.footnote2,
+                color = secondaryTextColor(),
+            )
+            return@SkipperCard
+        }
         Text(
             "事件 ${stats.events} · 状态 ${stats.stateEvents} · 内容 ${stats.contentEvents}",
             style = MiuixTheme.textStyles.footnote1,

@@ -73,9 +73,19 @@ class LearnRangeTest {
     @Test
     fun `默认配置并不自动开深度补扫`() {
         val c = LearnConfig()
+        assertTrue(c.learnEnabled)
+        assertTrue(c.diag)
         assertTrue(c.probe)
         assertTrue(c.autoImport)
         assertFalse(c.autoApply)
         assertFalse(c.deep)
+    }
+
+    @Test
+    fun `学习总开关与诊断开关可以独立关闭`() {
+        val c = LearnConfig().copy(learnEnabled = false, diag = false)
+        assertFalse(c.learnEnabled)
+        assertFalse(c.diag)
+        assertTrue(c.probe)
     }
 }

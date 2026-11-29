@@ -40,6 +40,10 @@ class LearnCoordinator(
     val state = store.state
     val catalog: SdkCatalog = store.catalog()
 
+    fun learnEnabled(): Boolean = store.learnEnabled()
+
+    fun diagEnabled(): Boolean = store.diagEnabled()
+
     fun start() {
         if (observer != null) return
         observe()
@@ -66,6 +70,7 @@ class LearnCoordinator(
      */
     fun onWindow(pkg: String, nodes: List<UiNode>, isStateEvent: Boolean) {
         if (pkg.isBlank() || pkg == context.packageName) return
+        if (!store.learnEnabled()) return
         lastExternalPkg = pkg
         store.setCurrentPackage(pkg)
         windows[pkg] = CachedWindow(nodes, System.currentTimeMillis())
@@ -99,6 +104,7 @@ class LearnCoordinator(
      * pkg 为空时用最后一个外部前台包；不会把姚广孝自己当成目标。
      */
     fun learnNow(pkg: String = ""): Boolean {
+        if (!store.learnEnabled()) return false
         val target = pkg.ifBlank { lastExternalPkg }
         if (target.isBlank() || target == context.packageName) return false
         scope.launch {
@@ -133,6 +139,14 @@ class LearnCoordinator(
         store.setConfig(store.config().copy(probe = on))
     }
 
+    fun setLearnEnabled(on: Boolean) {
+        store.setLearnEnabled(on)
+    }
+
+    fun setDiag(on: Boolean) {
+        store.setDiag(on)
+    }
+
     fun setAutoImport(on: Boolean) {
         store.setConfig(store.config().copy(autoImport = on))
     }
@@ -165,7 +179,9 @@ class LearnCoordinator(
     private fun handlePendingRequest() {
         val req = store.readPendingRequest() ?: return
         if (!store.consumeRequest(req.nonce)) return
-        val result = if (req.action == "learn_now") {
+        val result = if (!store.learnEnabled()) {
+            "disabled"
+        } else if (req.action == "learn_now") {
             if (learnNow(req.pkg)) "accepted" else "no-target"
         } else {
             "unsupported"

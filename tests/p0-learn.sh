@@ -35,10 +35,12 @@ Y(){ /bin/sh "$MOD/bin/ygb" "$@"; }
 J(){ python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get(sys.argv[1],""))' "$1"; }
 
 echo "== 1. 版本与默认开关 =="
-eq "module.prop v1.8.4" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.8.4"
-eq "versionCode 10087" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10087"
+eq "module.prop v1.8.5" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.8.5"
+eq "versionCode 10088" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10088"
 Y build >/dev/null 2>&1
 S=$(Y ui-status)
+eq "默认学习总开关开" "$(printf '%s' "$S" | J learnEnabled)" "1"
+eq "默认诊断开" "$(printf '%s' "$S" | J diag)" "1"
 eq "默认探针开" "$(printf '%s' "$S" | J probe)" "1"
 eq "默认深度补扫开" "$(printf '%s' "$S" | J deep)" "1"
 eq "默认自动写入关" "$(printf '%s' "$S" | J learnAuto)" "0"
@@ -74,6 +76,21 @@ eq "mode manual -> deep 0" "$(printf '%s' "$S" | J deep)" "0"
 Y learn-mode charging >/dev/null
 S=$(Y ui-status); eq "mode charging -> deep 1" "$(printf '%s' "$S" | J deep)" "1"
 
+echo "== 3.1 学习总开关与诊断开关 =="
+Y learn-master-off >/dev/null
+S=$(Y ui-status)
+eq "关闭学习总开关" "$(printf '%s' "$S" | J learnEnabled)" "0"
+eq "总开关关不影响诊断" "$(printf '%s' "$S" | J diag)" "1"
+chk "learn_config 写 false" "python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))[\"learnEnabled\"] is False' '$APPDIR/learn_config.json'"
+Y diag-off >/dev/null
+eq "关闭诊断" "$(printf '%s' "$(Y ui-status)" | J diag)" "0"
+chk "learn_config 写 diag false" "python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))[\"diag\"] is False' '$APPDIR/learn_config.json'"
+Y learn-master-on >/dev/null
+eq "重新打开学习总开关" "$(printf '%s' "$(Y ui-status)" | J learnEnabled)" "1"
+Y diag-on >/dev/null
+eq "重新打开诊断" "$(printf '%s' "$(Y ui-status)" | J diag)" "1"
+chk "status 能看到学习总开关" "Y status | grep -q '姚广孝学习总开关'"
+
 echo "== 4. 导入校验 =="
 cat > "$APPDIR/learned.tsv" <<'EOF'
 ok.example.com	pangle	com.demo	ui	0.9	1
@@ -84,6 +101,11 @@ dup.example.com	gdt	com.demo	manifest	0.8	5
 dup.example.com	gdt	com.demo	manifest	0.8	6
 EOF
 printf 'ad.white.com\n' > "$MOD/lists/white.txt"
+Y learn-master-off >/dev/null
+OUT=$(Y import-learn 2>&1); RC=$?
+chk "总开关关时 import-learn 拒绝" "printf '%s' '$OUT' | grep -q '学习总开关已关闭'"
+chk "总开关关时不写入 learned" "! grep -qx 'ok.example.com' '$MOD/lists/learned.txt'"
+Y learn-master-on >/dev/null
 APP_LEARN_DIR="$APPDIR" Y import-learn >/dev/null
 chk "正常域名导入" "grep -qx 'ok.example.com' '$MOD/lists/learned.txt'"
 chk "白名单不导入" "! grep -qx 'ad.white.com' '$MOD/lists/learned.txt'"
@@ -123,16 +145,16 @@ eq "learn_request pkg" "$(python3 -c 'import json,sys; print(json.load(open(sys.
 echo "== 7. customize 版本种子 =="
 rm -f "$MOD/state/rules.ver"
 ( MODPATH="$MOD"; . "$MOD/customize.sh" >/dev/null 2>&1 )
-eq "rules.ver 已写入 10087" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10087"
+eq "rules.ver 已写入 10088" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10088"
 
 echo "== 8. 联动 v2：心跳 / 请求 / 失败回写 =="
 cat > "$APPDIR/status.json" <<'EOF'
-{"schema":2,"link":2,"appVersion":"0.3.2-m13","running":true,"heartbeatAt":1764300000}
+{"schema":2,"link":2,"appVersion":"0.3.3-m14","running":true,"heartbeatAt":1764300000}
 EOF
 touch "$APPDIR/status.json"
 S=$(Y ui-status)
 eq "App 状态新鲜" "$(printf '%s' "$S" | J appFresh)" "1"
-eq "App 版本回传" "$(printf '%s' "$S" | J appVersion)" "0.3.2-m13"
+eq "App 版本回传" "$(printf '%s' "$S" | J appVersion)" "0.3.3-m14"
 eq "无进程时 appReady=0" "$(printf '%s' "$S" | J appReady)" "0"
 Y learn-now com.demo.app >/dev/null
 S=$(Y ui-status)

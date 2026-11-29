@@ -54,6 +54,8 @@ fun LearnCenterScreen(
     onRemoveLearned: (LearnedDomain) -> Unit,
     onSetProbe: (Boolean) -> Unit,
     onSetAutoImport: (Boolean) -> Unit,
+    onSetLearnEnabled: (Boolean) -> Unit,
+    onSetDiag: (Boolean) -> Unit,
     onRefresh: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -82,12 +84,33 @@ fun LearnCenterScreen(
         Text("姚广孝学习", style = MiuixTheme.textStyles.title1, color = onSurfaceColor(), fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         Text(
-            "只读类名/清单，不读正文、不读 dex、不联网。命中两次才确认。",
+            if (state.config.learnEnabled) {
+                "只读类名/清单，不读正文、不读 dex、不联网。命中两次才确认。"
+            } else {
+                "总开关已关：探针、手动学习和模块导入都暂停，已有规则不受影响。"
+            },
             style = MiuixTheme.textStyles.footnote2,
-            color = secondaryTextColor(),
+            color = if (state.config.learnEnabled) secondaryTextColor() else Gold,
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
+        SkipperCard {
+            CardTitle("总开关")
+            Spacer(Modifier.height(2.dp))
+            SettingRow(
+                title = "姚广孝学习",
+                subtitle = "关掉后不再探针/手动学习，模块也不导入新域名；已有规则仍生效",
+                trailing = { Switch(checked = state.config.learnEnabled, onCheckedChange = onSetLearnEnabled) },
+            )
+            HairLine()
+            SettingRow(
+                title = "姚广孝诊断",
+                subtitle = "关掉后不统计事件/节点/未命中原因，诊断卡只显示关闭状态",
+                trailing = { Switch(checked = state.config.diag, onCheckedChange = onSetDiag) },
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
         SkipperCard {
             CardTitle("模块联动")
             Spacer(Modifier.height(8.dp))
@@ -174,7 +197,11 @@ fun LearnCenterScreen(
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionButton("学习当前 App", primary = true) {
+                ActionButton("学习当前 App", primary = true, enabled = state.config.learnEnabled) {
+                    if (!state.config.learnEnabled) {
+                        Toast.makeText(context, "姚广孝学习总开关已关，先去打开", Toast.LENGTH_SHORT).show()
+                        return@ActionButton
+                    }
                     val target = state.currentPkg.ifBlank { "先打开目标 App 再回来" }
                     val ok = onLearnNow()
                     Toast.makeText(
@@ -297,14 +324,19 @@ private fun SmallButton(label: String, color: androidx.compose.ui.graphics.Color
 }
 
 @Composable
-private fun ActionButton(label: String, primary: Boolean = false, onClick: () -> Unit) {
-    val color = if (primary) Gold else secondaryTextColor()
+private fun ActionButton(label: String, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val color = if (primary && enabled) Gold else secondaryTextColor()
     Box(
         Modifier
-            .clickable(onClick = onClick)
-            .background(color.copy(alpha = if (primary) 0.16f else 0.08f), RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .background(color.copy(alpha = if (primary && enabled) 0.16f else 0.08f), RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 9.dp),
     ) {
-        Text(label, style = MiuixTheme.textStyles.footnote1, color = color, fontWeight = if (primary) FontWeight.Medium else FontWeight.Normal)
+        Text(
+            label,
+            style = MiuixTheme.textStyles.footnote1,
+            color = color.copy(alpha = if (enabled) 1f else 0.45f),
+            fontWeight = if (primary && enabled) FontWeight.Medium else FontWeight.Normal,
+        )
     }
 }

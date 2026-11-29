@@ -3,34 +3,15 @@
 > 去广告 · 跳广告 · 杀掉一切广告
 > 基于 KernelSU 4.2.0 的 hosts 规则拦截模块，仅供学习参考。
 
----
+## v1.8.5 / APK 0.3.3-m14（2026-11-30）
 
-> **发布政策**：本仓库只更新源码，不发布任何 APK 或内置 APK 的安装包。
-> 需要 App 请自行从源码构建；仓库与 Release 页面不会提供可下载的安装包。
+新增两个共享开关：**姚广孝学习总开关**与**姚广孝诊断**。App 设置页、姚广孝学习页和 KSU WebUI 三处都可操作，状态写入 `learn_config.json`（`learnEnabled` / `diag` 字段），由 App FileObserver 实时重载。关掉学习总开关后：App 不跑探针、不接受手动学习、模块不导入新域名，但已有规则和 hosts 拦截继续生效；关掉诊断后：App 不统计事件/节点/未命中原因，诊断卡只显示关闭状态。详见 `docs/SKIPPER-M14-SWITCHES.md`。
 
 ## v1.8.4 / APK 0.3.2-m13（2026-11-29）
 
 联动协议 v2：App 每 15 秒写心跳，模块用 `status.json` 新鲜度 + 进程状态判断 `appReady`；`learn_request.json` 增加 App 回执，`module_status.json` 区分导入成功/失败并保留上次成功时间；`import-learn` 改为 staged 原子合并，新增 `sync-learn` 一键同步并应用；KSU WebUI 单次 bundle 刷新、5 秒自动刷新、请求待处理防连点。APK 首页文案改为「姚广孝发力中 / 姚广孝诊断 / 姚广孝学习」。详见 `docs/SKIPPER-M13-LINK-V2.md`。
 
-## APK v0.3.1-m11.1（2026-11-27）
-
-诊断版 APK 源码已更新：补 `isAccessibilityTool=true`；状态事件不再被 70ms 内容节流吞掉；修复 `SnapshotMapper` 空子节点丢兄弟；工作窗口默认 5 秒/上限 8 秒；首页新增姚广孝诊断卡（事件数、最后包名、节点数、未命中原因、根节点为空/节流次数）。JVM 靶场 45/45、APK 冒烟 11/11。详见 `docs/SKIPPER-M11.1-SMOKE.md`。
-
-## 模块 v1.8.2.1（2026-11-27）
-
-只换内置 APK：`0.3.1-m11.1` 诊断版，模块逻辑保持 v1.8.2 P0。`APP_VER=14`，升级时覆盖旧 m11。
-
-## v1.8.2（2026-11-26）
-
-自动学习从模块侧 `adwatch` 常驻扫描迁到 App 侧三级探针：界面 SDK 类名探针（L0）+ 清单组件探针（L1）+ 充电/熄屏/空闲时的延迟 dex 扫描（L2）。模块不再解包 APK，只导入 App 产出的 `learned.tsv`。
-
-- WebUI 拆成「智能探针 / 深度补扫 / 自动写入 hosts」三个独立开关；旧 `learn_off` 仍兼容。
-- 旧 `adwatch` 默认停用，升级时自动 kill 并清 pid；`service.sh` 不再启动它。
-- 新增 `ygb import-learn`：保护域、白名单、无点域名、通配、重复全部过滤，导入幂等。
-- 开机守护只查 `ygb mounted`，不再每 3 秒跑完整 `status`。
-- 首次开机 `rules.ver` 种子修复，不再误拉全量规则。
-
-> 本版只出模块源码；App 学习引擎在 m12 接入。
+---
 
 ## 一、它做了什么
 
@@ -93,7 +74,7 @@ v1.1.0 起接入公开广告清单，补齐 200 个头部 App 背后长尾广告
 ├── bin/ygb                  # 核心控制脚本（CLI + WebUI 后端）
 ├── lists/
 │   ├── base.txt             # 精选规则 251 条（按广告联盟分类）
-│   ├── boost.txt            # 增强规则 15364 条（anti-AD + AdGuard 中文 + SM 长尾 + AdAway）
+│   ├── boost.txt            # 增强规则 9181 条（anti-AD + AdGuard 中文 + SM 长尾）
 │   ├── user.txt             # 自定义规则（WebUI 写入）
 │   └── white.txt            # 白名单（放行）
 ├── build/hosts              # 运行时生成的最终 hosts

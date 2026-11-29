@@ -211,6 +211,7 @@
   var state = {
     on: false, mounted: false, boostOn: true, loaded: false,
     base: 0, boost: 0, learned: 0, cand: 0, learnAuto: false,
+    learnEnabled: true, diag: true,
     probe: true, deep: true, importAuto: true, appReady: false, appRunning: false,
     appFresh: false, appAge: 0, appVersion: '',
     queue: 0, lastImport: '-', lastImportOk: true, lastAttemptAt: 0, reqPending: false,
@@ -249,11 +250,16 @@
     if (bt) bt.disabled = !state.on;
 
     var pt = $('probeToggle');
-    if (pt) pt.classList.toggle('on', state.probe);
+    if (pt) { pt.classList.toggle('on', state.probe); pt.disabled = !state.learnEnabled; }
     var dt = $('deepToggle');
-    if (dt) dt.classList.toggle('on', state.deep);
+    if (dt) { dt.classList.toggle('on', state.deep); dt.disabled = !state.learnEnabled; }
     var lt = $('learnToggle');
-    if (lt) lt.classList.toggle('on', state.learnAuto);
+    if (lt) { lt.classList.toggle('on', state.learnAuto); lt.disabled = !state.learnEnabled; }
+
+    var lm = $('learnMasterToggle');
+    if (lm) lm.classList.toggle('on', state.learnEnabled);
+    var dg = $('diagToggle');
+    if (dg) dg.classList.toggle('on', state.diag);
 
     var lh = $('learnHint');
     if (lh) {
@@ -261,7 +267,9 @@
         ? (state.appAge <= 1 ? '刚刚' : state.appAge + 's 前')
         : '无心跳';
       lh.textContent =
-        '探针 ' + (state.probe ? '开' : '关') +
+        '总开关 ' + (state.learnEnabled ? '开' : '关') +
+        ' · 诊断 ' + (state.diag ? '开' : '关') +
+        ' · 探针 ' + (state.probe ? '开' : '关') +
         ' · 深度补扫 ' + (state.deep ? '开（仅充电空闲）' : '关') +
         ' · 已确认 ' + state.learned + ' 条 · 候选 ' + state.cand +
         ' · 队列 ' + state.queue +
@@ -279,20 +287,26 @@
 
     var now = $('learnNowBtn');
     if (now) {
-      now.disabled = !state.appReady || state.reqPending;
-      now.title = state.reqPending
-        ? '等待 App 处理上一次学习请求'
-        : (state.appReady ? '让 App 学习当前界面' : '等待 App 心跳（确认 App 正在运行）');
+      now.disabled = !state.appReady || state.reqPending || !state.learnEnabled;
+      now.title = !state.learnEnabled
+        ? '姚广孝学习总开关已关'
+        : (state.reqPending
+          ? '等待 App 处理上一次学习请求'
+          : (state.appReady ? '让 App 学习当前界面' : '等待 App 心跳（确认 App 正在运行）'));
     }
     var imp = $('importLearnBtn');
     if (imp) {
-      imp.disabled = false;
-      imp.title = '只读取 App 学习结果并并入 learned.txt，不强制重载 hosts';
+      imp.disabled = !state.learnEnabled;
+      imp.title = state.learnEnabled
+        ? '只读取 App 学习结果并并入 learned.txt，不强制重载 hosts'
+        : '姚广孝学习总开关已关';
     }
     var sync = $('syncLearnBtn');
     if (sync) {
-      sync.disabled = false;
-      sync.title = '导入 App 学习结果，并立即重建、挂载 hosts';
+      sync.disabled = !state.learnEnabled;
+      sync.title = state.learnEnabled
+        ? '导入 App 学习结果，并立即重建、挂载 hosts'
+        : '姚广孝学习总开关已关';
     }
   }
 
@@ -317,6 +331,8 @@
     state.learned = data.learned || 0;
     state.cand = data.cand || 0;
     state.learnAuto = data.learnAuto === 1;
+    state.learnEnabled = data.learnEnabled !== 0 && data.learnEnabled !== false;
+    state.diag = data.diag !== 0 && data.diag !== false;
     state.probe = data.probe !== 0;
     state.deep = data.deep !== 0;
     state.importAuto = data.importAuto !== 0;
@@ -464,8 +480,31 @@
 
   /* ---------------- 启动：先探桥接，再定路径 ---------------- */
   function bindLearnControls() {
+    var lm = $('learnMasterToggle');
+    if (lm) lm.addEventListener('click', guard(function () {
+      var target = state.learnEnabled ? ' learn-master-off' : ' learn-master-on';
+      return exec(CMD + target).then(function (out) {
+        var okk = /^OK/m.test(String(out || '').trim());
+        toast(okk ? (state.learnEnabled ? '姚广孝学习总开关已关' : '姚广孝学习总开关已开')
+          : (String(out || '').trim() || '操作失败'), !okk);
+        return refreshAll();
+      });
+    }));
+
+    var dg = $('diagToggle');
+    if (dg) dg.addEventListener('click', guard(function () {
+      var target = state.diag ? ' diag-off' : ' diag-on';
+      return exec(CMD + target).then(function (out) {
+        var okk = /^OK/m.test(String(out || '').trim());
+        toast(okk ? (state.diag ? '姚广孝诊断已关' : '姚广孝诊断已开')
+          : (String(out || '').trim() || '操作失败'), !okk);
+        return refreshAll();
+      });
+    }));
+
     var pt = $('probeToggle');
     if (pt) pt.addEventListener('click', guard(function () {
+      if (!state.learnEnabled) { toast('姚广孝学习总开关已关', true); return; }
       var target = state.probe ? ' learn-probe-off' : ' learn-probe-on';
       return exec(CMD + target).then(function () {
         toast(state.probe ? '智能探针已关' : '智能探针已开');
@@ -475,6 +514,7 @@
 
     var dt = $('deepToggle');
     if (dt) dt.addEventListener('click', guard(function () {
+      if (!state.learnEnabled) { toast('姚广孝学习总开关已关', true); return; }
       var target = state.deep ? ' learn-deep-off' : ' learn-deep-on';
       return exec(CMD + target).then(function () {
         toast(state.deep ? '深度补扫已关' : '深度补扫已开（仅充电空闲）');
@@ -484,6 +524,7 @@
 
     var lt = $('learnToggle');
     if (lt) lt.addEventListener('click', guard(function () {
+      if (!state.learnEnabled) { toast('姚广孝学习总开关已关', true); return; }
       var target = state.learnAuto ? ' learn-auto-off' : ' learn-auto-on';
       return exec(CMD + target).then(function () {
         return state.learnAuto ? null : exec(CMD + ' apply');
@@ -495,6 +536,7 @@
 
     var now = $('learnNowBtn');
     if (now) now.addEventListener('click', guard(function () {
+      if (!state.learnEnabled) { toast('姚广孝学习总开关已关', true); return; }
       if (!state.appReady) { toast('App 心跳未就绪，先打开 App', true); return; }
       if (state.reqPending) { toast('上一次请求还在等 App 处理', true); return; }
       return exec(CMD + ' learn-now').then(function (out) {
@@ -506,6 +548,7 @@
 
     var imp = $('importLearnBtn');
     if (imp) imp.addEventListener('click', guard(function () {
+      if (!state.learnEnabled) { toast('姚广孝学习总开关已关', true); return; }
       return exec(CMD + ' import-learn').then(function (out) {
         var okk = /^OK/m.test(String(out || '').trim());
         var text = String(out || '').trim().split('\n').pop() || '导入完成';
@@ -516,6 +559,7 @@
 
     var sync = $('syncLearnBtn');
     if (sync) sync.addEventListener('click', guard(function () {
+      if (!state.learnEnabled) { toast('姚广孝学习总开关已关', true); return; }
       return exec(CMD + ' sync-learn').then(function (out) {
         var okk = /^OK/m.test(String(out || '').trim());
         var text = String(out || '').trim().split('\n').pop() || '同步完成';

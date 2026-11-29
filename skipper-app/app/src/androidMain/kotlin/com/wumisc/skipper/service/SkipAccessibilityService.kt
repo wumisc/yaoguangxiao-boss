@@ -78,18 +78,19 @@ class SkipAccessibilityService : AccessibilityService() {
 
         // 学习只在窗口状态事件上跑；跳过总开关关闭不影响学习探针。
         if (!settings.enabled && !isStateEvent) return
-        graph.stats.onEvent(eventType, pkg, activityClass, 0)
+        val diag = graph.learn.diagEnabled()
+        if (diag) graph.stats.onEvent(eventType, pkg, activityClass, 0)
 
         val root = rootInActiveWindow ?: activeRoot()
         if (root == null) {
-            graph.stats.onRootNull(pkg, activityClass)
+            if (diag) graph.stats.onRootNull(pkg, activityClass)
             graph.learn.onWindow(pkg, emptyList(), isStateEvent)
             dbg("根节点为空 pkg=$pkg")
             return
         }
         val (w, h) = screenSize()
         val snapshot = SnapshotMapper.map(pkg, activityClass, root, w, h)
-        graph.stats.onNodes(snapshot.window.nodes.size)
+        if (diag) graph.stats.onNodes(snapshot.window.nodes.size)
         val now = SystemClock.uptimeMillis()
         dbg("事件 pkg=$pkg cls=${event.className} 节点=${snapshot.window.nodes.size} 屏=${w}x$h")
 
@@ -98,16 +99,16 @@ class SkipAccessibilityService : AccessibilityService() {
 
         when (val verdict = session.onEvent(pkg, activityClass, snapshot.window, now, isStateEvent)) {
             null -> {
-                graph.stats.onThrottle(pkg)
+                if (diag) graph.stats.onThrottle(pkg)
                 dbg("  节流：两条事件间隔 <70ms，丢弃")
             }
             is Verdict.Skip -> {
-                graph.stats.onVerdict("命中：${verdict.rule.title}", verdict.score, verdict.rule.id)
+                if (diag) graph.stats.onVerdict("命中：${verdict.rule.title}", verdict.score, verdict.rule.id)
                 dbg("  命中 label=\"${verdict.node.label}\" 分数=${fmt(verdict.score)} 规则=${verdict.rule.id} 区域=${verdict.node.bounds}")
                 performSkip(verdict, snapshot, now)
             }
             is Verdict.Idle -> {
-                graph.stats.onVerdict(reasonText(verdict.reason), verdict.best, verdict.ruleId)
+                if (diag) graph.stats.onVerdict(reasonText(verdict.reason), verdict.best, verdict.ruleId)
                 dbg("  未命中 原因=${reasonText(verdict.reason)} 最高分=${fmt(verdict.best)} 规则=${verdict.ruleId ?: "-"}")
                 if (verdict.reason == com.wumisc.skipper.engine.IdleReason.NO_NODE ||
                     verdict.reason == com.wumisc.skipper.engine.IdleReason.LOW_SCORE

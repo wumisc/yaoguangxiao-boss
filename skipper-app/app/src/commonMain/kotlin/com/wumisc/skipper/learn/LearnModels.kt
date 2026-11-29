@@ -7,6 +7,10 @@ object LearnContract {
 
 /** 联动配置，字段与模块 `learn_config.json` 一一对应。 */
 data class LearnConfig(
+    /** 姚广孝学习总开关；关掉后探针、手动学习、模块导入全部停下，已有规则不受影响。 */
+    val learnEnabled: Boolean = true,
+    /** 姚广孝诊断；关掉后不统计事件/节点/未命中原因，诊断卡只显示关闭状态。 */
+    val diag: Boolean = true,
     val probe: Boolean = true,
     val deep: Boolean = false,
     val autoImport: Boolean = true,

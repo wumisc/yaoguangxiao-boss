@@ -51,6 +51,24 @@ class RuntimeStatsStore {
         publish(force = true)
     }
 
+    /** 诊断开关关闭时清空统计，重新打开后从零开始。 */
+    fun reset() {
+        events = 0
+        stateEvents = 0
+        contentEvents = 0
+        lastPkg = ""
+        lastClass = ""
+        lastNodes = 0
+        lastAt = 0
+        lastReason = "暂无事件"
+        lastScore = 0f
+        lastRule = ""
+        rootNull = 0
+        throttled = 0
+        publishedAt = 0
+        _state.value = RuntimeStats(connected = _state.value.connected)
+    }
+
     /** 每个无障碍事件都只改内存计数；UI 最多 1 秒刷新一次，避免内容变化事件把主线程拖死。 */
     fun onEvent(type: Int, pkg: String, activityClass: String?, nodes: Int) {
         events++

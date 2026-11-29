@@ -324,6 +324,8 @@ do_status() {
   fi
   echo "自定义规则: $(count_get custom || count_valid "$USER_LIST")"
   echo "白名单: $(count_get white || count_valid "$WHITE_LIST")"
+  echo "姚广孝学习总开关: $(learn_enabled && echo '开' || echo '关')"
+  echo "姚广孝诊断: $(diag_enabled && echo '开' || echo '关')"
   echo "探针: $(probe_on && echo '开' || echo '关')"
   echo "深度补扫: $(deep_on && echo '开（仅充电+熄屏+空闲）' || echo '关')"
   echo "自动写入: $( [ -f "$MODDIR/state/learn_auto" ] && echo '开' || echo '关（只收集）' )"
@@ -354,6 +356,8 @@ do_ui_status() {
   learned=$(count_valid "$LEARNED_LIST")
   cand=$(count_cand)
   auto=$( [ -f "$MODDIR/state/learn_auto" ] && echo 1 || echo 0 )
+  learnenabled=$(config_bool learnEnabled true | sed 's/true/1/;s/false/0/')
+  diag=$(config_bool diag true | sed 's/true/1/;s/false/0/')
   probe=$(probe_on && echo 1 || echo 0)
   deep=$(deep_on && echo 1 || echo 0)
   imp=$(import_on && echo 1 || echo 0)
@@ -398,7 +402,8 @@ do_ui_status() {
   [ -n "$modmounted" ] || modmounted=false
   [ -n "$modauto" ] || { [ "$auto" = 1 ] && modauto=true || modauto=false; }
 
-  printf '{"schema":2,"link":2,"state":"%s","mounted":"%s","rules":%s,"base":%s,"boost":%s,"boostOn":%s,"custom":%s,"white":%s,"learned":%s,"cand":%s,"learnAuto":%s,"probe":%s,"deep":%s,"importAuto":%s,"appReady":%s,"appRunning":%s,"appFresh":%s,"appAge":%s,"appAt":%s,"appVersion":"%s","reqPending":%s,"queue":%s,"lastImport":"%s","lastImportOk":%s,"lastAttemptAt":%s,"moduleVersion":"%s","moduleTotal":%s,"moduleNew":%s,"moduleAt":%s,"moduleMounted":%s,"moduleAutoApply":%s,"time":"%s"}\n' \
+  printf '{"schema":2,"link":2,"learnEnabled":%s,"diag":%s,"state":"%s","mounted":"%s","rules":%s,"base":%s,"boost":%s,"boostOn":%s,"custom":%s,"white":%s,"learned":%s,"cand":%s,"learnAuto":%s,"probe":%s,"deep":%s,"importAuto":%s,"appReady":%s,"appRunning":%s,"appFresh":%s,"appAge":%s,"appAt":%s,"appVersion":"%s","reqPending":%s,"queue":%s,"lastImport":"%s","lastImportOk":%s,"lastAttemptAt":%s,"moduleVersion":"%s","moduleTotal":%s,"moduleNew":%s,"moduleAt":%s,"moduleMounted":%s,"moduleAutoApply":%s,"time":"%s"}\n' \
+    "$learnenabled" "$diag" \
     "$(state_on)" "$m" "$rcnt" "$(count_get base || count_valid "$BASE_LIST")" "$bcnt" \
     "$( [ -f "$FLAG_BOOST_OFF" ] && echo 0 || echo 1 )" \
     "$ccnt" "$(count_get white || count_valid "$WHITE_LIST")" "$learned" "$cand" "$auto" \
@@ -498,6 +503,42 @@ json_escape() {
   printf '%s' "${1:-}" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n' ' '
 }
 
+# 读取 App 的 learn_config.json；字段缺失或文件不存在时使用默认值。
+config_bool() {
+  ck=$1; cdef=${2:-true}; cv=""
+  if [ -f "$APP_CONFIG" ]; then
+    cv=$(sed -n "s/.*\"$ck\":\(true\|false\).*/\1/p" "$APP_CONFIG" 2>/dev/null | head -1)
+  fi
+  [ -n "$cv" ] || cv=$cdef
+  printf '%s' "$cv"
+}
+
+learn_enabled() {
+  [ "$(config_bool learnEnabled true)" = false ] && return 1
+  return 0
+}
+
+diag_enabled() {
+  [ "$(config_bool diag true)" = false ] && return 1
+  return 0
+}
+
+# 原子修改 App 配置里的布尔字段；App FileObserver 会重载。
+set_config_bool() {
+  sk=$1; sv=$2
+  [ -d "$APP_LEARN_DIR" ] || { echo "ERR App 学习目录不存在（App 还没启动过）"; return 1; }
+  if [ ! -s "$APP_CONFIG" ] || ! grep -q "\"$sk\":" "$APP_CONFIG" 2>/dev/null; then
+    write_learn_config
+  fi
+  [ -s "$APP_CONFIG" ] || { echo "ERR 无法创建 learn_config.json"; return 1; }
+  sed "s/\"$sk\":\(true\|false\)/\"$sk\":$sv/" "$APP_CONFIG" > "$APP_CONFIG.tmp" 2>/dev/null || {
+    rm -f "$APP_CONFIG.tmp"; echo "ERR 写入 learn_config.json 失败"; return 1;
+  }
+  mv "$APP_CONFIG.tmp" "$APP_CONFIG" 2>/dev/null || { echo "ERR 替换 learn_config.json 失败"; return 1; }
+  fix_app_owner "$APP_CONFIG"
+  return 0
+}
+
 # WebUI 的三开关同步写进 App 的 learn_config.json；App FileObserver 会重载。
 write_learn_config() {
   [ -d "$APP_LEARN_DIR" ] || return 0
@@ -505,9 +546,11 @@ write_learn_config() {
   deep=$(deep_on && echo true || echo false)
   auto_import=$(import_on && echo true || echo false)
   auto_apply=$([ -f "$MODDIR/state/learn_auto" ] && echo true || echo false)
+  cfg_learn=$(config_bool learnEnabled true)
+  cfg_diag=$(config_bool diag true)
   now=$(date +%s 2>/dev/null || echo 0)
-  printf '{"schema":2,"link":2,"probe":%s,"deep":%s,"autoImport":%s,"autoApply":%s,"deepMaxPerDay":1,"thermalLimit":2,"updatedAt":%s}\n' \
-    "$probe" "$deep" "$auto_import" "$auto_apply" "$now" > "$APP_CONFIG.tmp" 2>/dev/null || return 0
+  printf '{"schema":2,"link":2,"learnEnabled":%s,"diag":%s,"probe":%s,"deep":%s,"autoImport":%s,"autoApply":%s,"deepMaxPerDay":1,"thermalLimit":2,"updatedAt":%s}\n' \
+    "$cfg_learn" "$cfg_diag" "$probe" "$deep" "$auto_import" "$auto_apply" "$now" > "$APP_CONFIG.tmp" 2>/dev/null || return 0
   mv "$APP_CONFIG.tmp" "$APP_CONFIG" 2>/dev/null
   fix_app_owner "$APP_CONFIG"
   return 0
@@ -575,6 +618,10 @@ is_whitelisted() {
 
 do_import_learn() {
   force_apply=${1:-}
+  if ! learn_enabled; then
+    echo "ERR 姚广孝学习总开关已关闭，先执行 ygb learn-master-on"
+    return 1
+  fi
   if [ ! -f "$APP_LEARNED" ]; then
     write_module_status "未找到 App 学习结果" 0 0
     echo "ERR 未找到 App 学习结果：$APP_LEARNED"
@@ -633,6 +680,10 @@ do_import_learn() {
 }
 
 learn_now() {
+  if ! learn_enabled; then
+    echo "ERR 姚广孝学习总开关已关闭，先执行 ygb learn-master-on"
+    return 1
+  fi
   if [ ! -d "$APP_LEARN_DIR" ]; then
     echo "ERR App 学习目录不存在（App 还没启动过）"
     return 1
@@ -845,6 +896,14 @@ case "$1" in
                fi ;;
   learn-clear) : > "$LEARNED_LIST"; rm -f "$MODDIR/state/learn.cand"; build_hosts && mount_hosts
                echo "OK 学习结果已清空（规则与候选都清了）" ;;
+  learn-master-on)
+               set_config_bool learnEnabled true && echo "OK 姚广孝学习总开关已开" ;;
+  learn-master-off)
+               set_config_bool learnEnabled false && echo "OK 姚广孝学习总开关已关：探针、手动学习、模块导入全部暂停" ;;
+  diag-on)
+               set_config_bool diag true && echo "OK 姚广孝诊断已开" ;;
+  diag-off)
+               set_config_bool diag false && echo "OK 姚广孝诊断已关（诊断卡只显示关闭状态）" ;;
   learn-auto-on)  mkdir -p "$MODDIR/state"; : > "$MODDIR/state/learn_auto"
                write_learn_config
                echo "OK 自动写入已开：确认的域名会直接进 hosts" ;;
@@ -908,6 +967,7 @@ case "$1" in
     echo "姚广孝 BOSS · 用法:"
     echo "  ygb status | ui-status | learn-status | mounted | build | apply | on | off | boost-on/off"
     echo "  ygb add <域名> | del <域名> | white-add <域名> | white-del <域名>"
+    echo "  ygb learn-master-on/off | diag-on/off"
     echo "  ygb learn-probe-on/off | learn-deep-on/off | learn-import-on/off | learn-mode off|manual|charging|always"
     echo "  ygb learn-config | learn-list | learn-cand | learn-ignore <域名> | learn-clear | learn-auto-on/off | import-learn [apply] | sync-learn | learn-now [包名]"
     echo "  ygb update | update-info | update-auto-on/off | update-url <https地址>"

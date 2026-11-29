@@ -49,8 +49,8 @@ echo "== 3. 包体关键断言 =="
 if [ -x "$AAPT2" ] && [ -s "$APK" ]; then
   BADGING=$("$AAPT2" dump badging "$APK" 2>/dev/null | head -1)
   echo "  $BADGING"
-  if printf '%s' "$BADGING" | grep -q "versionCode='16'"; then ok "versionCode=16"; else no "versionCode=16"; fi
-  if printf '%s' "$BADGING" | grep -q "versionName='0.3.2-m13'"; then ok "versionName=0.3.2-m13"; else no "versionName=0.3.2-m13"; fi
+  if printf '%s' "$BADGING" | grep -q "versionCode='17'"; then ok "versionCode=17"; else no "versionCode=17"; fi
+  if printf '%s' "$BADGING" | grep -q "versionName='0.3.3-m14'"; then ok "versionName=0.3.3-m14"; else no "versionName=0.3.3-m14"; fi
   if printf '%s' "$BADGING" | grep -q "name='com.wumisc.skipper'"; then ok "包名 com.wumisc.skipper"; else no "包名 com.wumisc.skipper"; fi
   chk "未申请 INTERNET" "! \"$AAPT2\" dump badging '$APK' 2>/dev/null | grep -q 'android.permission.INTERNET'"
   chk "未申请 QUERY_ALL_PACKAGES" "! \"$AAPT2\" dump badging '$APK' 2>/dev/null | grep -q 'QUERY_ALL_PACKAGES'"

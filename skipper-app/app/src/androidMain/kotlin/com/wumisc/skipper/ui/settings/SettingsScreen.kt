@@ -34,7 +34,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun SettingsScreen(
     settings: Settings,
     versionName: String,
+    learnEnabled: Boolean,
+    diagEnabled: Boolean,
     onEdit: ((Settings) -> Settings) -> Unit,
+    onSetLearnEnabled: (Boolean) -> Unit,
+    onSetDiag: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenDebug: () -> Unit,
@@ -120,6 +124,27 @@ fun SettingsScreen(
             SettingRow("保留记录", "关掉后只记在内存，退出即清空", trailing = {
                 Switch(checked = settings.keepHistory, onCheckedChange = { on -> onEdit { it.copy(keepHistory = on) } })
             })
+        }
+
+        Spacer(Modifier.height(12.dp))
+        SkipperCard {
+            CardTitle("姚广孝功能")
+            Spacer(Modifier.height(4.dp))
+            SettingRow(
+                "姚广孝学习总开关",
+                "关掉后不跑探针、不手动学习，模块也不导入新域名；已有规则仍生效",
+                trailing = {
+                    Switch(checked = learnEnabled, onCheckedChange = onSetLearnEnabled)
+                },
+            )
+            HairLine()
+            SettingRow(
+                "姚广孝诊断",
+                "关掉后不统计事件/节点/未命中原因，诊断卡只显示关闭状态",
+                trailing = {
+                    Switch(checked = diagEnabled, onCheckedChange = onSetDiag)
+                },
+            )
         }
 
         Spacer(Modifier.height(12.dp))

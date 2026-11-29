@@ -30,7 +30,8 @@ echo "== 1. 安装模块时（customize.sh）"
 rm -f "$CALLS" "$STATE_INSTALLED"
 env -i PATH="$WORK/bin:/usr/bin:/bin" CALLS="$CALLS" STATE_INSTALLED="$STATE_INSTALLED" STATE_FAIL="$STATE_FAIL" MODPATH="$WORK/mod" sh -c "cd '$WORK/mod' && sh customize.sh >/dev/null 2>&1"
 grep -q "^install -r -d $WORK/mod/apk/yaoguangxiao-skip.apk" "$CALLS" && ok "调用了 pm install 且指向内置 APK" || no "调用了 pm install 且指向内置 APK"
-[ "$(cat "$WORK/mod/state/app.ver" 2>/dev/null)" = "4" ] && ok "写入版本标记 app.ver=4" || no "写入版本标记 app.ver=4"
+EXPECT_VER=$(sed -n 's/^APP_VER=//p' "$MOD/service.sh" | head -1)
+[ "$(cat "$WORK/mod/state/app.ver" 2>/dev/null)" = "$EXPECT_VER" ] && ok "写入版本标记 app.ver=$EXPECT_VER" || no "写入版本标记 app.ver=$EXPECT_VER"
 
 echo "== 2. 开机守护（service.sh）已装且版本一致"
 rm -f "$CALLS"

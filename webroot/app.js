@@ -110,7 +110,7 @@
       }
       var s = list[from];
       return attempt(s.run, s.label, 1600).then(function (out) {
-        if (out && out.indexOf('YGB_') >= 0) {
+        if (out !== null && out !== undefined) {
           cachedKind = from;
           bridgeLabel = s.label;
         }
@@ -312,13 +312,14 @@
 
   function applyStatus(raw) {
     var lines = String(raw || '').trim().split('\n');
-    var line = '';
-    for (var i = lines.length - 1; i >= 0; i--) {
-      if (lines[i].trim()) { line = lines[i].trim(); break; }
-    }
     var data = null;
-    try { data = JSON.parse(line); } catch (e) { data = null; }
-    if (!data) {
+    for (var i = lines.length - 1; i >= 0; i--) {
+      var line = lines[i].trim();
+      if (!line || line.charAt(0) !== '{' || line.indexOf('"schema"') < 0) continue;
+      try { data = JSON.parse(line); } catch (e) { data = null; }
+      if (data && data.schema) break;
+    }
+    if (!data || !data.schema) {
       showError('模块状态读取失败', '原始输出：' + (String(raw || '').slice(0, 300) || '（空）'));
       return false;
     }
@@ -443,10 +444,16 @@
   function refreshAll(silent) {
     if (state.refreshing) return Promise.resolve(false);
     state.refreshing = true;
-    // 一次桥接往返拿齐状态、自定义、白名单、候选；避免四次 exec 之间状态漂移。
+    // 优先一次桥接往返拿齐状态、自定义、白名单、候选；部分 KSU 版本的 exec
+    // 只回传复合命令的最后一段，拿不到分隔标记时自动退回逐条读取。
     var bundle = CMD + ' ui-status; echo __YGB_LIST__; ' + CMD + ' list; echo __YGB_WHITE__; ' + CMD + ' white; echo __YGB_CAND__; ' + CMD + ' learn-cand';
     return exec(bundle).then(function (out) {
-      var a = String(out || '').split('__YGB_LIST__');
+      var text = String(out || '');
+      if (text.indexOf('__YGB_LIST__') < 0 || text.indexOf('__YGB_WHITE__') < 0 || text.indexOf('__YGB_CAND__') < 0) {
+        logDiag('复合命令缺少分隔标记，改为逐条读取');
+        return refreshPieces();
+      }
+      var a = text.split('__YGB_LIST__');
       var b = (a[1] || '').split('__YGB_WHITE__');
       var c = (b[1] || '').split('__YGB_CAND__');
       if (!applyStatus(a[0])) throw new Error('状态解析失败');
@@ -462,6 +469,23 @@
       state.refreshing = false;
       if (!silent) toast(e && e.message ? e.message : '刷新失败', true);
       throw e;
+    });
+  }
+
+  function refreshPieces() {
+    return exec(CMD + ' ui-status').then(function (out) {
+      if (!applyStatus(out)) throw new Error('状态解析失败');
+      return exec(CMD + ' list');
+    }).then(function (out) {
+      renderTags('customList', out, 'del');
+      return exec(CMD + ' white');
+    }).then(function (out) {
+      renderTags('whiteList', out, 'white-del');
+      return exec(CMD + ' learn-cand');
+    }).then(function (out) {
+      renderLearn(out);
+      hideError();
+      return true;
     });
   }
 

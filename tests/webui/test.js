@@ -75,7 +75,7 @@ function fakeYgb(state) {
   return (cmd) => {
     if (/echo YGB_READY/.test(cmd)) return 'YGB_READY\n';
     if (/for d in/.test(cmd)) return 'YGB_DIR=/data/adb/modules/yaoguangxiao_boss\n';
-    if (/module\.prop/.test(cmd)) return 'version=v1.8.6\n';
+    if (/module\.prop/.test(cmd)) return 'version=v1.8.7\n';
     const status = () => ({
       schema: 2, link: 2, state: state.on, mounted: state.on === 'on' ? 'yes' : 'no',
       rules: state.on === 'on' ? state.rules : 0, base: state.base,
@@ -96,7 +96,7 @@ function fakeYgb(state) {
       lastImport: state.lastImport || '-',
       lastImportOk: state.lastImportOk === undefined ? 1 : state.lastImportOk,
       lastAttemptAt: 0,
-      moduleVersion: 'v1.8.6',
+      moduleVersion: 'v1.8.7',
       moduleTotal: 3,
       moduleNew: 0,
       moduleAt: 1764300000,
@@ -142,6 +142,24 @@ function fakeYgb(state) {
     eq('S1 学习卡显示确认数', ctx.els.learnHint && ctx.els.learnHint.textContent.indexOf('已确认 3 条') >= 0, 'true');
     eq('S1 学习候选上屏', ctx.els.learnList && ctx.els.learnList.children.length, '1');
     eq('S1 单次 bundle 刷新', ctx.cmds.some(c => c.indexOf('__YGB_LIST__') >= 0), 'true');
+  }
+
+  // 场景 1b：复合命令只回传最后一段（部分 KSU 版本的 ksu.exec 行为）
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) {
+        cmds.push(cmd);
+        const full = fakeYgb(st)(cmd);
+        const out = cmd.indexOf('__YGB_LIST__') >= 0 ? 'adx.test.com\t2\tcom.a com.b\n' : full;
+        return Promise.resolve(out);
+      }
+    }));
+    await sleep(1400);
+    eq('S1b 复合命令缺标记时回退逐条', ctx.cmds.some(c => /ui-status$/.test(c.trim())), 'true');
+    eq('S1b 回退后规则数上屏', ctx.els.stRules && ctx.els.stRules.textContent, '9432');
+    eq('S1b 回退后不报状态失败', ctx.els.errorBar._cls.has('hidden'), 'true');
+    eq('S1b 回退后候选上屏', ctx.els.learnList && ctx.els.learnList.children.length, '1');
   }
 
   // 场景 2：Promise 式桥接（exec 带 cb 时不回调，只返回 Promise）

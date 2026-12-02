@@ -501,17 +501,23 @@
     var lm = $('learnMasterToggle');
     if (lm) lm.addEventListener('click', guard(function () {
       var wasOn = state.learnEnabled;
-      var target = wasOn ? ' learn-master-off' : ' learn-master-on';
-      return exec(CMD + target).then(function (out) {
-        var okk = /^OK/m.test(String(out || '').trim());
-        if (okk) {
-          // 先乐观切换，别让开关在 refreshAll 的一秒里继续显示旧状态。
-          state.learnEnabled = !wasOn;
+      // 点击即切换视觉，桥接再慢也不会出现“已经提示关了、还是金色”的空窗。
+      state.learnEnabled = !wasOn;
+      render();
+      return exec(CMD + (wasOn ? ' learn-master-off' : ' learn-master-on')).then(function (out) {
+        var okk = /^OK(?:\s|$)/.test(String(out || '').trim());
+        if (!okk) {
+          state.learnEnabled = wasOn;
           render();
+          toast(String(out || '').trim() || '操作失败', true);
+        } else {
+          toast(wasOn ? '姚广孝学习总开关已关' : '姚广孝学习总开关已开');
         }
-        toast(okk ? (wasOn ? '姚广孝学习总开关已关' : '姚广孝学习总开关已开')
-          : (String(out || '').trim() || '操作失败'), !okk);
         return refreshAll();
+      }, function (e) {
+        state.learnEnabled = wasOn;
+        render();
+        throw e;
       });
     }));
 
@@ -641,7 +647,19 @@
 
   function copyLogNow() {
     showLogCard();
-    var text = state.logText || '暂无日志';
+    var text = state.logText;
+    // 没有缓存或只有“暂无日志”占位时先拉一次，避免把占位文案复制走。
+    if (!text || text.indexOf('暂无日志') === 0) {
+      return refreshLogCache().then(function (t) {
+        copyText(t).then(function () {
+          toast('日志已复制到剪贴板');
+        }, function () {
+          selectLog();
+          toast('复制失败，已展开日志，可长按全选复制', true);
+        });
+        return true;
+      });
+    }
     copyText(text).then(function () {
       toast('日志已复制到剪贴板');
     }, function () {
@@ -662,9 +680,27 @@
     var t = $('toggle');
     if (t) t.addEventListener('click', guard(function () {
       var next = !state.on;
-      return exec(CMD + (next ? ' on' : ' off')).then(function () {
-        toast(next ? '拦截已开启' : '拦截已暂停');
+      var prevOn = state.on;
+      var prevMounted = state.mounted;
+      state.on = next;
+      state.mounted = false;
+      render();
+      return exec(CMD + (next ? ' on' : ' off')).then(function (out) {
+        var okk = /^OK(?:\s|$)/.test(String(out || '').trim());
+        if (!okk) {
+          state.on = prevOn;
+          state.mounted = prevMounted;
+          render();
+          toast(String(out || '').trim() || '操作失败', true);
+        } else {
+          toast(next ? '拦截已开启' : '拦截已暂停');
+        }
         return refreshAll();
+      }, function (e) {
+        state.on = prevOn;
+        state.mounted = prevMounted;
+        render();
+        throw e;
       });
     }));
 
@@ -672,9 +708,23 @@
     if (bt) bt.addEventListener('click', guard(function () {
       if (!state.on) { toast('总开关已关闭，请先打开总开关', true); return; }
       var next = !state.boostOn;
-      return exec(CMD + (next ? ' boost-on' : ' boost-off')).then(function () {
-        toast(next ? '强力模式已开启' : '强力模式已关闭');
+      var prev = state.boostOn;
+      state.boostOn = next;
+      render();
+      return exec(CMD + (next ? ' boost-on' : ' boost-off')).then(function (out) {
+        var okk = /^OK(?:\s|$)/.test(String(out || '').trim());
+        if (!okk) {
+          state.boostOn = prev;
+          render();
+          toast(String(out || '').trim() || '操作失败', true);
+        } else {
+          toast(next ? '强力模式已开启' : '强力模式已关闭');
+        }
         return refreshAll();
+      }, function (e) {
+        state.boostOn = prev;
+        render();
+        throw e;
       });
     }));
 

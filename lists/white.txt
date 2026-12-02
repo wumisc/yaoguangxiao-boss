@@ -102,3 +102,12 @@ zzpush.58.com
 *.igexin.com
 *.jiguang.cn
 *.amazonaws.com
+
+# ---------- 公共规则安全过滤：登录 / 支付 / 运营商认证关键域 ----------
+amdc.alipay.com
+plugin.mobopay.baidu.com
+passport.acla.org.cn
+config.cmpassport.com
+config1.cmpassport.com
+config2.cmpassport.com
+dnconfig.cmpassport.com

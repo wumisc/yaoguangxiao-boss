@@ -32,11 +32,14 @@ chmod +x "$MOD/bin/ygb" "$MOD/bin/adwatch"
 APPDIR="$WORK/applearn"; mkdir -p "$APPDIR"
 export MODDIR="$MOD" APP_LEARN_DIR="$APPDIR"
 Y(){ /bin/sh "$MOD/bin/ygb" "$@"; }
+BASE_N=$(grep -vcE '^[[:space:]]*(#|$)' "$MOD/lists/base.txt" 2>/dev/null || echo 0)
+BOOST_N=$(grep -vcE '^[[:space:]]*(#|$)' "$MOD/lists/boost.txt" 2>/dev/null || echo 0)
+EXPECT_RULES=$((BASE_N + BOOST_N))
 J(){ python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get(sys.argv[1],""))' "$1"; }
 
 echo "== 1. 版本与默认开关 =="
-eq "module.prop v1.9.2" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.9.2"
-eq "versionCode 10095" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10095"
+eq "module.prop v1.9.3" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.9.3"
+eq "versionCode 10096" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10096"
 Y build >/dev/null 2>&1
 S=$(Y ui-status)
 eq "默认学习总开关开" "$(printf '%s' "$S" | J learnEnabled)" "1"
@@ -47,7 +50,7 @@ eq "默认自动写入关" "$(printf '%s' "$S" | J learnAuto)" "0"
 eq "默认自动导入开" "$(printf '%s' "$S" | J importAuto)" "1"
 eq "默认 App 学习引擎未接入" "$(printf '%s' "$S" | J appReady)" "0"
 eq "联动协议 v2" "$(printf '%s' "$S" | J link)" "2"
-eq "规则数仍为 15615" "$(printf '%s' "$S" | J rules)" "15615"
+eq "规则数与清单一致" "$(printf '%s' "$S" | J rules)" "$EXPECT_RULES"
 
 echo "== 2. 三个开关互不冒充 =="
 Y learn-probe-off >/dev/null
@@ -108,6 +111,30 @@ chk "自动创建 files/learn" "[ -d '$APPDATA/files/learn' ]"
 chk "learn_config 写入 false" "python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))[\"learnEnabled\"] is False' '$APPDATA/files/learn/learn_config.json'"
 eq "补配置后状态为关" "$(APP_DATA_DIR="$APPDATA" APP_LEARN_DIR="$APPDATA/files/learn" Y ui-status | J learnEnabled)" "0"
 
+echo "== 3.4 App 旧配置 true 不能把 WebUI 的关闭顶回开启 =="
+APPDATA2="$WORK/appstale"; mkdir -p "$APPDATA2/files/learn"
+cat > "$APPDATA2/files/learn/learn_config.json" <<'EOF'
+{"schema":2,"link":2,"learnEnabled":true,"diag":true,"probe":true,"deep":false,"autoImport":true,"autoApply":false,"deepMaxPerDay":1,"thermalLimit":2,"updatedAt":1}
+EOF
+touch -d '2000-01-01 00:00:00' "$APPDATA2/files/learn/learn_config.json" 2>/dev/null || true
+APP_DATA_DIR="$APPDATA2" APP_LEARN_DIR="$APPDATA2/files/learn" Y learn-master-off >/dev/null
+# 模拟 App 在 WebUI 关闭后又把旧配置写回 true；旧 mtime 不能压过模块 state。
+cat > "$APPDATA2/files/learn/learn_config.json" <<'EOF'
+{"schema":2,"link":2,"learnEnabled":true,"diag":true,"probe":true,"deep":false,"autoImport":true,"autoApply":false,"deepMaxPerDay":1,"thermalLimit":2,"updatedAt":1}
+EOF
+touch -d '2000-01-01 00:00:00' "$APPDATA2/files/learn/learn_config.json" 2>/dev/null || true
+rm -f "$MOD/state/learn_master.seed"
+eq "旧 true 配置后仍为关" "$(APP_DATA_DIR="$APPDATA2" APP_LEARN_DIR="$APPDATA2/files/learn" Y ui-status | J learnEnabled)" "0"
+
+echo "== 3.5 日志能记录开关动作 =="
+Y off >/dev/null 2>&1
+Y logs > "$WORK/log.txt" 2>&1
+chk "日志记录关闭动作" "grep -q '拦截总开关已关闭' '$WORK/log.txt'"
+Y on >/dev/null 2>&1
+Y logs > "$WORK/log2.txt" 2>&1
+chk "日志记录开启动作" "grep -q '拦截总开关已开启' '$WORK/log2.txt'"
+chk "日志命令不为空" "[ -s '$WORK/log2.txt' ]"
+
 echo "== 4. 导入校验 =="
 cat > "$APPDIR/learned.tsv" <<'EOF'
 ok.example.com	pangle	com.demo	ui	0.9	1
@@ -162,7 +189,7 @@ eq "learn_request pkg" "$(python3 -c 'import json,sys; print(json.load(open(sys.
 echo "== 7. customize 版本种子 =="
 rm -f "$MOD/state/rules.ver"
 ( MODPATH="$MOD"; . "$MOD/customize.sh" >/dev/null 2>&1 )
-eq "rules.ver 已写入 10095" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10095"
+eq "rules.ver 已写入 10096" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10096"
 
 echo "== 8. 联动 v2：心跳 / 请求 / 失败回写 =="
 cat > "$APPDIR/status.json" <<'EOF'

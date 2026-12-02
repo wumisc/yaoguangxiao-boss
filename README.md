@@ -3,6 +3,10 @@
 > 去广告 · 跳广告 · 杀掉一切广告
 > 基于 KernelSU 4.2.0 的 hosts 规则拦截模块，仅供学习参考。
 
+## v1.9.3 / APK 0.4.2-m17（2026-12-03）
+
+修掉学习总开关的“默认开启”回弹：App 的 `learn_config.json` 默认 `learnEnabled: true`，旧逻辑让它压过模块的 `state/learn_master`；现在模块状态优先，并在 App 首次启动前补种配置，App 旧配置里的 true 不会再顶回关闭状态。WebUI 三个开关都改为点击即时切换、命令失败回滚，不再出现 toast 已关但开关仍金色的窗口。日志补写开关/规则审计记录，继续用「复制日志」写入剪贴板。公共规则按 anti-AD / AdGuard / AdAway / AdBlock Hosts Lite 最新快照重建，统一为精确域名颗粒度：精选 251 + 增强 21650 = 21901 条。详见 `docs/SKIPPER-M18-3-SWITCH-RULES.md`。
+
 ## v1.9.2 / APK 0.4.2-m17（2026-12-03）
 
 「查看日志」改成「复制日志」：WebUI 拉取最近 60 行运行日志并直接写入剪贴板，优先用 `navigator.clipboard`，不支持时回退 `execCommand`；两种都失败就把日志展开成可选文本，长按全选复制。页面启动时预取一次日志，点击复制走缓存，避免异步拉取后丢失剪贴板手势。详见 `docs/SKIPPER-M18-2-LOG-CLIPBOARD.md`。
@@ -52,7 +56,7 @@
 - MIUI / 华为 / OPPO / vivo 系统级推广接口
 - 新闻、浏览器、工具类 App 的第三方广告联盟请求
 
-## 二、规则清单一览（精选 251 + 增强 15364 = 15615 条生效域名）
+## 二、规则清单一览（精选 251 + 增强 21650 = 21901 条生效域名）
 
 | 分类 | 条数 | 说明 |
 | --- | ---: | --- |
@@ -72,23 +76,23 @@
 
 另有 **9 条高风险条目**（`graph.facebook.com`、`app.adjust.com`、`branch.io`、`api.getui.com`、`api.jpush.cn` 等）默认注释，可能影响登录/推送/归因，按需取消注释启用。
 
-> 每条域名同时写 `0.0.0.0` 与 `::1`，实际 hosts 为 15615 条域名 / 31238 行（含注释与 localhost 两行）。
+> 每条域名同时写 `0.0.0.0` 与 `::1`，实际 hosts 为 21901 条域名 / 43810 行（含注释与 localhost 两行）。
 
-### 增强规则包 `lists/boost.txt`（15364 条）
+### 增强规则包 `lists/boost.txt`（21650 条）
 
 v1.1.0 起接入公开广告清单，补齐 200 个头部 App 背后长尾广告联盟：
 
 | 来源 | 条数 | 说明 |
 | --- | ---: | --- |
-| anti-AD 广告/追踪域名清单 | 5015 | `github.com/privacy-protection-tools/anti-AD`，2026-11-17 快照 |
-| AdGuard Chinese Filter · adservers | 128 | `github.com/AdguardTeam/AdguardFilters`，中文第三方广告联盟 |
-| SM 2.9 长尾规则（已过滤误伤项） | 4048 | 并入增强包，可随强力模式整体关闭 |
-| Cats-Team AdRules（国内广告联盟） | 1014 | `github.com/Cats-Team/AdRules`，2026-11-20 快照 |
-| AdAway 官方 hosts | 5164 | `adaway.org/hosts.txt` |
-| 广告 SDK 直补（手工核验） | 5 | 广点通素材、阿里妈妈、秒针、TradPlus 等主干端点 |
-| **合计（已剔除与精选重复）** | **15364** | hosts 无通配，全部为独立域名 |
+| anti-AD 精选（仍存在于最新域名清单） | 4459 | `github.com/privacy-protection-tools/anti-AD`，2026-12-03 快照；失效项已淘汰 |
+| AdGuard Chinese Filter · adservers + firstparty | 226 | `github.com/AdguardTeam/AdguardFilters`，中文第三方广告联盟 |
+| AdAway 官方 hosts | 6363 | `adaway.org/hosts.txt`，最新快照 |
+| AdBlock Hosts Lite（国内合并规则） | 7742 | `github.com/217heidai/adblockfilters`，已做 hosts 可执行化 |
+| SM 2.9 长尾规则（已过滤误伤项） | 2856 | 并入增强包，可随强力模式整体关闭 |
+| 广告 SDK 直补（手工核验） | 4 | 广点通素材、阿里妈妈、秒针等主干端点 |
+| **合计（已剔除与精选重复）** | **21650** | 仅精确域名，无正则、通配符、URL path |
 
-> 已校验：两份清单均未包含 `qq.com` / `weixin.qq.com` / `alipay.com` / `taobao.com` / `xiaomi.com` / `umeng.com` / `getui.com` 等登录、支付、推送类关键域名，不存在整域误杀。
+> 已校验：两份清单均未包含 `qq.com` / `weixin.qq.com` / `alipay.com` / `taobao.com` / `xiaomi.com` / `umeng.com` / `getui.com` 等登录、支付、推送类关键域名；公共规则还会跳过 `.gov.cn` / `.edu.cn`、`passport.*`、`config.*` 等关键入口，不存在整域误杀。
 
 ## 三、目录结构（KSU 4.x 标准模块）
 
@@ -127,12 +131,12 @@ v1.1.0 起接入公开广告清单，补齐 200 个头部 App 背后长尾广告
 | 功能 | 说明 |
 | --- | --- |
 | 总开关 | 一键开启 / 关闭。**关闭 = 停止全部规则 + 还原系统 hosts**，任何动作都不会偷偷挂回 |
-| 强力模式 | 增强规则包单独开关：开启=15615 条全量；关闭后 15364 条增强规则立即从生效清单中移除，仅留 251 条精选，hosts 当场重建并重新挂载，无需重启 |
+| 强力模式 | 增强规则包单独开关：开启=21901 条全量；关闭后 21650 条增强规则立即从生效清单中移除，仅留 251 条精选，hosts 当场重建并重新挂载，无需重启 |
 | 数据面板 | 生效域名数、内置规则数、增强规则数、自定义数、白名单数、挂载状态 |
 | 立即重载规则 | 改完规则立即 rebuild + remount，不用重启 |
 | 添加自定义规则 | `ad.example.com`；`*.example.com` 实际只拦主域（hosts 无通配能力） |
 | 白名单放行 | 被误伤时救场，支持 `*.example.com` 后缀通配 |
-| 查看日志 | 看最近挂载、生成结果 |
+| 复制日志 | 拉取最近 60 行并写入剪贴板，失败时展开日志可长按复制 |
 | 恢复系统 hosts | 立即 umount，系统立刻回到原始 hosts |
 
 ## 六、命令行（高级玩法）

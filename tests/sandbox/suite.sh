@@ -6,11 +6,11 @@ YGB=$MOD/bin/ygb
 HOSTS=/system/etc/hosts
 ORIG=/etc.hosts.orig
 STATE=$MOD/state
-TOTAL=15615      # 精选 251 + 增强 15364
-BASE=251
-BOOST=15364
-LINES=31238     # 8 行头 + 2*规则
-WLC=97
+BASE=$(grep -vcE '^[[:space:]]*(#|$)' "$MOD/lists/base.txt" 2>/dev/null || echo 0)
+BOOST=$(grep -vcE '^[[:space:]]*(#|$)' "$MOD/lists/boost.txt" 2>/dev/null || echo 0)
+TOTAL=$((BASE + BOOST))
+LINES=$((TOTAL * 2 + 8))  # 8 行头 + 2*规则
+WLC=$(grep -vcE '^[[:space:]]*(#|$)' "$MOD/lists/white.txt" 2>/dev/null || echo 0)
 
 pass=0; fail=0
 ok()   { pass=$((pass+1)); printf 'PASS  %s\n' "$1"; }

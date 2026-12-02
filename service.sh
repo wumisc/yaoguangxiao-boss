@@ -30,6 +30,10 @@ install_skip_app() {
 }
 install_skip_app
 
+# App 首次启动前先按模块侧总开关种一份 learn_config.json，
+# 避免 APK 默认 learnEnabled=true 把 WebUI 已关掉的开关顶回开启。
+MODDIR="$MODDIR" /system/bin/sh "$MODDIR/bin/ygb" learn-sync-config >/dev/null 2>&1 || true
+
 # ---------- v1.8.2：停掉旧的前台观察者，学习迁到 App m12 ----------
 # 旧版 adwatch 会每 30 秒 dumpsys + 换 App 解包扫 dex；升级后必须确保它不再运行。
 stop_legacy_adwatch() {

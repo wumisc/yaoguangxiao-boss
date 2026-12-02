@@ -79,7 +79,7 @@ function fakeYgb(state) {
   return (cmd) => {
     if (/echo YGB_READY/.test(cmd)) return 'YGB_READY\n';
     if (/for d in/.test(cmd)) return 'YGB_DIR=/data/adb/modules/yaoguangxiao_boss\n';
-    if (/module\.prop/.test(cmd)) return 'version=v1.9.2\n';
+    if (/module\.prop/.test(cmd)) return 'version=v1.9.3\n';
     const status = () => ({
       schema: 2, link: 2, state: state.on, mounted: state.on === 'on' ? 'yes' : 'no',
       rules: state.on === 'on' ? state.rules : 0, base: state.base,
@@ -100,7 +100,7 @@ function fakeYgb(state) {
       lastImport: state.lastImport || '-',
       lastImportOk: state.lastImportOk === undefined ? 1 : state.lastImportOk,
       lastAttemptAt: 0,
-      moduleVersion: 'v1.9.2',
+      moduleVersion: 'v1.9.3',
       moduleTotal: 3,
       moduleNew: 0,
       moduleAt: 1764300000,
@@ -125,7 +125,7 @@ function fakeYgb(state) {
     if (/sync-learn/.test(cmd)) return 'OK 导入完成：新增 1 条\nOK hosts 已重新生成并挂载\n';
     if (/import-learn/.test(cmd)) return 'OK 导入完成：新增 1 条\n';
     if (/learn-now/.test(cmd)) return 'OK 已写入学习请求\n';
-    if (/\slogs$/.test(cmd)) return '[2026-12-03 01:30:00] 规则已生成: 15615 条域名\n';
+    if (/\slogs$/.test(cmd)) return '[2026-12-03 01:30:00] 规则已生成: 21901 条域名\n';
     return 'OK\n';
   };
 }

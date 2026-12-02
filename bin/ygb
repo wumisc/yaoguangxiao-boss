@@ -28,6 +28,7 @@ FLAG_IMPORT_OFF="$MODDIR/state/learn_import_off"
 FLAG_LEGACY_OFF="$MODDIR/state/learn_off"
 # 模块侧总开关：App 未启动/无数据目录时也能真正关掉，不依赖 learn_config.json。
 LEARN_MASTER_FILE="$MODDIR/state/learn_master"
+LEARN_MASTER_SEED="$MODDIR/state/learn_master.seed"
 APP_DATA_DIR="${APP_DATA_DIR:-/data/data/com.wumisc.skipper}"
 APP_LEARN_DIR="${APP_LEARN_DIR:-$APP_DATA_DIR/files/learn}"
 APP_LEARNED="$APP_LEARN_DIR/learned.tsv"
@@ -346,6 +347,7 @@ do_status() {
 }
 
 do_ui_status() {
+  seed_learn_config >/dev/null 2>&1 || true
   [ -s "$BUILD_FILE" ] || build_hosts >/dev/null 2>&1
   [ -s "$COUNTS_FILE" ] || write_counts >/dev/null 2>&1
   m=$(is_mounted && echo "yes" || echo "no")
@@ -452,6 +454,7 @@ do_add() {
   build_hosts
   release_lock
   mount_hosts >/dev/null 2>&1
+  log "已添加自定义规则: $d"
   echo "OK 已添加: $d"
 }
 
@@ -464,6 +467,7 @@ do_del() {
   build_hosts
   release_lock
   mount_hosts >/dev/null 2>&1
+  log "已移除自定义规则: $d"
   echo "OK 已移除: $d"
 }
 
@@ -476,6 +480,7 @@ do_white_add() {
   build_hosts
   release_lock
   mount_hosts >/dev/null 2>&1
+  log "已加入白名单: $d"
   echo "OK 已加入白名单: $d"
 }
 
@@ -488,6 +493,7 @@ do_white_del() {
   build_hosts
   release_lock
   mount_hosts >/dev/null 2>&1
+  log "已移出白名单: $d"
   echo "OK 已移出白名单: $d"
 }
 
@@ -516,26 +522,55 @@ config_bool() {
   printf '%s' "$cv"
 }
 
-# 0/1；App 配置存在时以 App 配置为准（APK 与 WebUI 共用同一状态），
-# App 还没产出配置时才用模块状态兜底。
+# 模块侧总开关的原始值；只认 state/learn_master，不读 App 配置。
+master_state_raw() {
+  [ -f "$LEARN_MASTER_FILE" ] || return 1
+  v=$(tr -dc '01' < "$LEARN_MASTER_FILE" 2>/dev/null | head -c 1)
+  [ -n "$v" ] || return 1
+  printf '%s' "$v"
+}
+
+# App 配置里的原始值；文件不存在/没有字段时返回 1。
+master_config_raw() {
+  [ -s "$APP_CONFIG" ] || return 1
+  v=$(config_bool learnEnabled true)
+  [ "$v" = false ] && { printf '0'; return 0; }
+  printf '1'
+}
+
+file_mtime() {
+  stat -c %Y "$1" 2>/dev/null || echo 0
+}
+
+# 0/1 的权威顺序：
+# 1. 模块 state/learn_master 是 WebUI 写下的意图；
+# 2. App 配置在 seed 之后又被写过（APK 用户改过），则以 App 为准；
+# 3. 两边都没有时默认开。
+# 这样 App 首次启动写默认 true 时，不会把 WebUI 已关掉的总开关顶回开启。
 learn_master_value() {
-  if [ -s "$APP_CONFIG" ]; then
-    if [ "$(config_bool learnEnabled true)" = false ]; then printf '0'; else printf '1'; fi
+  lv=$(master_state_raw) || lv=""
+  cv=$(master_config_raw) || cv=""
+  if [ -n "$lv" ] && [ -n "$cv" ]; then
+    sm=$(file_mtime "$LEARN_MASTER_FILE")
+    cm=$(file_mtime "$APP_CONFIG")
+    seed=$(file_mtime "$LEARN_MASTER_SEED")
+    case "$sm$cm$seed" in
+      *[!0-9]*) sm=0; cm=0; seed=0 ;;
+    esac
+    if [ "$cm" -gt "$sm" ] && [ "$seed" -gt 0 ] && [ "$cm" -ge "$seed" ]; then
+      printf '%s' "$cv"
+      return 0
+    fi
+    printf '%s' "$lv"
     return 0
   fi
-  if [ -f "$LEARN_MASTER_FILE" ]; then
-    v=$(tr -dc '01' < "$LEARN_MASTER_FILE" 2>/dev/null | head -c 1)
-    [ -n "$v" ] && { printf '%s' "$v"; return 0; }
-  fi
+  [ -n "$lv" ] && { printf '%s' "$lv"; return 0; }
+  [ -n "$cv" ] && { printf '%s' "$cv"; return 0; }
   printf '1'
 }
 
 learn_master_file_value() {
-  if [ -f "$LEARN_MASTER_FILE" ]; then
-    v=$(tr -dc '01' < "$LEARN_MASTER_FILE" 2>/dev/null | head -c 1)
-    [ -n "$v" ] && { printf '%s' "$v"; return 0; }
-  fi
-  learn_master_value
+  master_state_raw || printf '1'
 }
 
 learn_enabled() {
@@ -555,6 +590,20 @@ ensure_app_learn_dir() {
   fi
   chmod 0771 "$files_dir" "$APP_LEARN_DIR" 2>/dev/null
   command -v restorecon >/dev/null 2>&1 && restorecon -R "$files_dir" >/dev/null 2>&1
+  return 0
+}
+
+# App 首次启动前先把总开关种进 learn_config.json，避免 App 用默认 true 覆盖 WebUI 的关闭意图。
+# 只补缺失的配置，或模块升级后还没有 seed 的一次性迁移；之后 APK 自己改配置会以更新时间为准。
+seed_learn_config() {
+  master_state_raw >/dev/null 2>&1 || return 0
+  ensure_app_learn_dir >/dev/null 2>&1 || return 0
+  if [ -s "$APP_CONFIG" ] && [ -f "$LEARN_MASTER_SEED" ]; then
+    return 0
+  fi
+  write_learn_config >/dev/null 2>&1 || return 1
+  mkdir -p "$MODDIR/state" 2>/dev/null
+  date +%s > "$LEARN_MASTER_SEED" 2>/dev/null || true
   return 0
 }
 
@@ -604,7 +653,7 @@ write_learn_config() {
   auto_import=$(import_on && echo true || echo false)
   auto_apply=$([ -f "$MODDIR/state/learn_auto" ] && echo true || echo false)
   if [ -f "$LEARN_MASTER_FILE" ]; then
-    cfg_learn=$([ "$(learn_master_file_value)" = 1 ] && echo true || echo false)
+    cfg_learn=$([ "$(learn_master_value)" = 1 ] && echo true || echo false)
   else
     cfg_learn=$(config_bool learnEnabled true)
   fi
@@ -916,19 +965,25 @@ case "$1" in
   mount)       mount_hosts ;;
   unmount)     unmount_hosts ;;
   apply|reload) build_hosts && mount_hosts ;;
-  on)          rm -f "$FLAG_OFF"; build_hosts && mount_hosts; echo "OK 拦截已开启" ;;
+  on)          rm -f "$FLAG_OFF"; build_hosts && mount_hosts; log "拦截总开关已开启"; echo "OK 拦截已开启" ;;
   off)         touch "$FLAG_OFF"; unmount_hosts; build_hosts >/dev/null 2>&1
+               log "拦截总开关已关闭"
                echo "OK 总开关已关闭：全部规则停用，系统 hosts 已还原（重启后保持关闭）" ;;
-  boost-on)    rm -f "$FLAG_BOOST_OFF"; build_hosts && mount_hosts; echo "OK 强力模式已开启" ;;
-  boost-off)   touch "$FLAG_BOOST_OFF"; build_hosts && mount_hosts; echo "OK 强力模式已关闭（仅保留精选规则）" ;;
+  boost-on)    rm -f "$FLAG_BOOST_OFF"; build_hosts && mount_hosts; log "强力模式已开启"; echo "OK 强力模式已开启" ;;
+  boost-off)   touch "$FLAG_BOOST_OFF"; build_hosts && mount_hosts; log "强力模式已关闭"; echo "OK 强力模式已关闭（仅保留精选规则）" ;;
   add)         do_add "$2" ;;
   del)         do_del "$2" ;;
   white-add)   do_white_add "$2" ;;
   white-del)   do_white_del "$2" ;;
   list)        [ -f "$USER_LIST" ] && grep -v -E '^[[:space:]]*$|^[[:space:]]*#' "$USER_LIST" ;;
   white)       [ -f "$WHITE_LIST" ] && grep -v -E '^[[:space:]]*$|^[[:space:]]*#' "$WHITE_LIST" ;;
-  logs)        tail -n 60 "$LOG_FILE" 2>/dev/null ;;
-  reset)       : > "$USER_LIST"; build_hosts && mount_hosts; echo "OK 自定义规则已清空" ;;
+  logs)
+               if [ -s "$LOG_FILE" ]; then
+                 if command -v tail >/dev/null 2>&1; then tail -n 60 "$LOG_FILE"; else cat "$LOG_FILE"; fi
+               else
+                 echo "暂无日志：模块还没有执行过开关、规则生成或挂载操作。"
+               fi ;;
+  reset)       : > "$USER_LIST"; build_hosts && mount_hosts; log "自定义规则已清空"; echo "OK 自定义规则已清空" ;;
   learn-cand)
                if [ -f "$APP_CAND" ]; then
                  awk -F'\t' '!/^#/ && $1!="" {c[$1]++; p[$1]=p[$1]" "$2} END {for (d in c) printf "%s\t%s\t%s\n", d, c[d], p[d]}' \
@@ -958,9 +1013,11 @@ case "$1" in
   learn-clear) : > "$LEARNED_LIST"; rm -f "$MODDIR/state/learn.cand"; build_hosts && mount_hosts
                echo "OK 学习结果已清空（规则与候选都清了）" ;;
   learn-master-on)
-               set_learn_master 1 && echo "OK 姚广孝学习总开关已开" ;;
+               set_learn_master 1 && log "学习总开关已开启" && echo "OK 姚广孝学习总开关已开" ;;
   learn-master-off)
-               set_learn_master 0 && echo "OK 姚广孝学习总开关已关：探针、手动学习、模块导入全部暂停" ;;
+               set_learn_master 0 && log "学习总开关已关闭" && echo "OK 姚广孝学习总开关已关：探针、手动学习、模块导入全部暂停" ;;
+  learn-sync-config)
+               if seed_learn_config; then echo "OK 学习配置已同步"; else echo "ERR 学习配置同步失败"; fi ;;
   diag-on)
                set_config_bool diag true && echo "OK 姚广孝诊断已开" ;;
   diag-off)

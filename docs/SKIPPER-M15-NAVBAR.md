@@ -1,6 +1,6 @@
 # m15：姚广孝升级液态玻璃导航栏
 
-> APK `0.4.0-m15` / versionCode `18`；模块 `v1.8.6` / versionCode `10089`。
+> APK `0.4.0-m15` / versionCode `18`；首次发布模块 `v1.8.6` / `10089`。后续 `v1.8.7` / `10090` 仅修复 WebUI 状态读取，APK 未变。
 > 导航库：`liquid-glass-navbar` `1.1.3`，仓库 `https://github.com/wumisc/liquid-glass-navbar`。
 
 ## 一、改了什么

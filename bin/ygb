@@ -26,7 +26,10 @@ FLAG_PROBE_OFF="$MODDIR/state/learn_probe_off"
 FLAG_DEEP_OFF="$MODDIR/state/learn_deep_off"
 FLAG_IMPORT_OFF="$MODDIR/state/learn_import_off"
 FLAG_LEGACY_OFF="$MODDIR/state/learn_off"
-APP_LEARN_DIR="${APP_LEARN_DIR:-/data/data/com.wumisc.skipper/files/learn}"
+# 模块侧总开关：App 未启动/无数据目录时也能真正关掉，不依赖 learn_config.json。
+LEARN_MASTER_FILE="$MODDIR/state/learn_master"
+APP_DATA_DIR="${APP_DATA_DIR:-/data/data/com.wumisc.skipper}"
+APP_LEARN_DIR="${APP_LEARN_DIR:-$APP_DATA_DIR/files/learn}"
 APP_LEARNED="$APP_LEARN_DIR/learned.tsv"
 APP_CAND="$APP_LEARN_DIR/candidates.tsv"
 APP_STATUS="$APP_LEARN_DIR/status.json"
@@ -356,7 +359,7 @@ do_ui_status() {
   learned=$(count_valid "$LEARNED_LIST")
   cand=$(count_cand)
   auto=$( [ -f "$MODDIR/state/learn_auto" ] && echo 1 || echo 0 )
-  learnenabled=$(config_bool learnEnabled true | sed 's/true/1/;s/false/0/')
+  learnenabled=$(learn_enabled && echo 1 || echo 0)
   diag=$(config_bool diag true | sed 's/true/1/;s/false/0/')
   probe=$(probe_on && echo 1 || echo 0)
   deep=$(deep_on && echo 1 || echo 0)
@@ -513,8 +516,62 @@ config_bool() {
   printf '%s' "$cv"
 }
 
+# 0/1；App 配置存在时以 App 配置为准（APK 与 WebUI 共用同一状态），
+# App 还没产出配置时才用模块状态兜底。
+learn_master_value() {
+  if [ -s "$APP_CONFIG" ]; then
+    if [ "$(config_bool learnEnabled true)" = false ]; then printf '0'; else printf '1'; fi
+    return 0
+  fi
+  if [ -f "$LEARN_MASTER_FILE" ]; then
+    v=$(tr -dc '01' < "$LEARN_MASTER_FILE" 2>/dev/null | head -c 1)
+    [ -n "$v" ] && { printf '%s' "$v"; return 0; }
+  fi
+  printf '1'
+}
+
+learn_master_file_value() {
+  if [ -f "$LEARN_MASTER_FILE" ]; then
+    v=$(tr -dc '01' < "$LEARN_MASTER_FILE" 2>/dev/null | head -c 1)
+    [ -n "$v" ] && { printf '%s' "$v"; return 0; }
+  fi
+  learn_master_value
+}
+
 learn_enabled() {
-  [ "$(config_bool learnEnabled true)" = false ] && return 1
+  [ "$(learn_master_value)" = 0 ] && return 1
+  return 0
+}
+
+# 写模块状态；App 目录在就顺带同步 learn_config.json，失败也不影响开关本身。
+ensure_app_learn_dir() {
+  [ -d "$APP_LEARN_DIR" ] && return 0
+  [ -d "$APP_DATA_DIR" ] || return 1
+  files_dir=${APP_LEARN_DIR%/*}
+  mkdir -p "$files_dir" "$APP_LEARN_DIR" 2>/dev/null || return 1
+  owner=$(stat -c '%u:%g' "$APP_DATA_DIR" 2>/dev/null)
+  if [ -n "$owner" ]; then
+    chown "$owner" "$files_dir" "$APP_LEARN_DIR" 2>/dev/null
+  fi
+  chmod 0771 "$files_dir" "$APP_LEARN_DIR" 2>/dev/null
+  command -v restorecon >/dev/null 2>&1 && restorecon -R "$files_dir" >/dev/null 2>&1
+  return 0
+}
+
+set_learn_master() {
+  on=$1
+  mkdir -p "$MODDIR/state" 2>/dev/null
+  tmp="$LEARN_MASTER_FILE.tmp.$$"
+  printf '%s\n' "$on" > "$tmp" 2>/dev/null || { rm -f "$tmp"; echo "ERR 无法记录学习总开关"; return 1; }
+  mv "$tmp" "$LEARN_MASTER_FILE" 2>/dev/null || { rm -f "$tmp"; echo "ERR 无法保存学习总开关"; return 1; }
+  ensure_app_learn_dir >/dev/null 2>&1 || true
+  if [ -d "$APP_LEARN_DIR" ]; then
+    if [ "$on" = 1 ]; then
+      set_config_bool learnEnabled true >/dev/null 2>&1 || true
+    else
+      set_config_bool learnEnabled false >/dev/null 2>&1 || true
+    fi
+  fi
   return 0
 }
 
@@ -546,7 +603,11 @@ write_learn_config() {
   deep=$(deep_on && echo true || echo false)
   auto_import=$(import_on && echo true || echo false)
   auto_apply=$([ -f "$MODDIR/state/learn_auto" ] && echo true || echo false)
-  cfg_learn=$(config_bool learnEnabled true)
+  if [ -f "$LEARN_MASTER_FILE" ]; then
+    cfg_learn=$([ "$(learn_master_file_value)" = 1 ] && echo true || echo false)
+  else
+    cfg_learn=$(config_bool learnEnabled true)
+  fi
   cfg_diag=$(config_bool diag true)
   now=$(date +%s 2>/dev/null || echo 0)
   printf '{"schema":2,"link":2,"learnEnabled":%s,"diag":%s,"probe":%s,"deep":%s,"autoImport":%s,"autoApply":%s,"deepMaxPerDay":1,"thermalLimit":2,"updatedAt":%s}\n' \
@@ -897,9 +958,9 @@ case "$1" in
   learn-clear) : > "$LEARNED_LIST"; rm -f "$MODDIR/state/learn.cand"; build_hosts && mount_hosts
                echo "OK 学习结果已清空（规则与候选都清了）" ;;
   learn-master-on)
-               set_config_bool learnEnabled true && echo "OK 姚广孝学习总开关已开" ;;
+               set_learn_master 1 && echo "OK 姚广孝学习总开关已开" ;;
   learn-master-off)
-               set_config_bool learnEnabled false && echo "OK 姚广孝学习总开关已关：探针、手动学习、模块导入全部暂停" ;;
+               set_learn_master 0 && echo "OK 姚广孝学习总开关已关：探针、手动学习、模块导入全部暂停" ;;
   diag-on)
                set_config_bool diag true && echo "OK 姚广孝诊断已开" ;;
   diag-off)

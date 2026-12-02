@@ -1,6 +1,6 @@
 id=yaoguangxiao_boss
 name=姚广孝 BOSS
-version=v1.9.0
-versionCode=10093
+version=v1.9.1
+versionCode=10094
 author=DoubaoWork
-description=去广告·跳广告，hosts 规则共 15615 条（精选 251 + 增强 15364）。v1.9.0 简化「姚广孝学习」区：只保留总开关，诊断/探针/深度补扫/自动写入不再单独露出；所有开关补齐 role/aria 与开/关文字，点击总开关后立即更新视觉。内置 APK 仍为 0.4.2-m17。KSU 4.2.0。仅供学习参考。
+description=去广告·跳广告，hosts 规则共 15615 条（精选 251 + 增强 15364）。v1.9.1 修复学习总开关在 App 未启动时关不掉的问题：模块侧新增 learn_master 状态，不依赖 App 数据目录；保留 v1.9.0 的简版学习区、role/aria 与开/关文字。内置 APK 仍为 0.4.2-m17。KSU 4.2.0。仅供学习参考。

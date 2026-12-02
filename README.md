@@ -3,6 +3,10 @@
 > 去广告 · 跳广告 · 杀掉一切广告
 > 基于 KernelSU 4.2.0 的 hosts 规则拦截模块，仅供学习参考。
 
+## v1.9.1 / APK 0.4.2-m17（2026-12-03）
+
+修复「学习总开关关不掉」：App 未启动、`/data/data/com.wumisc.skipper/files/learn` 还不存在时，旧逻辑只去改 App 的 `learn_config.json`，会直接返回 `ERR`，所以开关一直停在默认开。现在模块侧新增 `state/learn_master`（0/1）作为 App 配置尚未生成时的兜底状态，不再依赖 App 数据目录；App 已安装时会自动补 `files/learn` 和 `learn_config.json`，把关闭状态同步给 App。WebUI 关闭/开启都能立即生效，App 未运行时也只需点一次。详见 `docs/SKIPPER-M18-1-SWITCH-FIX.md`。
+
 ## v1.9.0 / APK 0.4.2-m17（2026-12-02）
 
 「姚广孝学习」区简化为只保留总开关：诊断、智能探针、深度补扫、自动写入 hosts 不再单独露出，学习能力统一由总开关门控。所有开关补齐 `role="switch"` / `aria-checked`，关闭态显示「关」、开启态显示「开」；点击总开关后立即更新视觉，不再出现 toast 已关、开关仍金色的刷新空窗。APK 原生代码未改，仍是 0.4.2-m17，本版只需更新模块。详见 `docs/SKIPPER-M18-LEARN-UI.md`。

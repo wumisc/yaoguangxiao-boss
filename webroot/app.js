@@ -222,7 +222,7 @@
     appFresh: false, appAge: 0, appVersion: '',
     queue: 0, lastImport: '-', lastImportOk: true, lastAttemptAt: 0, reqPending: false,
     moduleVersion: '', moduleTotal: 0, moduleNew: 0, moduleAt: 0, moduleMounted: false,
-    moduleAutoApply: false, link: 0, refreshing: false, lastRefreshAt: 0
+    moduleAutoApply: false, link: 0, refreshing: false, lastRefreshAt: 0, logText: ''
   };
 
   function render() {
@@ -563,7 +563,10 @@
       .then(function (out) {
         var m = String(out || '').match(/YGB_DIR=([^\s]+)/);
         if (m) { MODDIR = m[1]; CMD = '/system/bin/sh ' + MODDIR + '/bin/ygb'; }
-        return refreshAll();
+        return refreshAll().then(function (v) {
+          refreshLogCache()['catch'](function () {});
+          return v;
+        });
       })
       ['catch'](function (e) {
         if (pill) { pill.textContent = '连接失败'; pill.className = 'pill pill-off'; }
@@ -571,6 +574,85 @@
         if (bar && !bar.classList.contains('hidden')) return;
         showError('未能连接模块', '原因：' + (e && e.message ? e.message : '未知'));
       });
+  }
+
+  /* ---------------- 日志 / 剪贴板 ---------------- */
+  function setLog(text) {
+    var t = String(text == null ? '' : text);
+    state.logText = t;
+    var box = $('logBox');
+    if (box) {
+      if ('value' in box) box.value = t;
+      else box.textContent = t;
+    }
+  }
+
+  function showLogCard() {
+    var card = $('logCard');
+    if (card) card.classList.remove('hidden');
+  }
+
+  function selectLog() {
+    var box = $('logBox');
+    if (!box) return;
+    if (box.focus) box.focus();
+    if (box.select) box.select();
+    if (box.setSelectionRange) box.setSelectionRange(0, String(box.value || box.textContent || '').length);
+  }
+
+  function fallbackCopy(text) {
+    return new Promise(function (resolve, reject) {
+      var ta = null;
+      try {
+        ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute && ta.setAttribute('readonly', '');
+        if (ta.style) { ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0'; }
+        document.body.appendChild(ta);
+        if (ta.focus) ta.focus();
+        if (ta.select) ta.select();
+        if (ta.setSelectionRange) ta.setSelectionRange(0, text.length);
+        var ok = document.execCommand ? document.execCommand('copy') : false;
+        if (ta.remove) ta.remove();
+        else if (document.body.removeChild) document.body.removeChild(ta);
+        ok ? resolve(true) : reject(new Error('剪贴板不可用'));
+      } catch (e) {
+        if (ta && ta.remove) ta.remove();
+        reject(e || new Error('剪贴板不可用'));
+      }
+    });
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () { return true; },
+        function () { return fallbackCopy(text); });
+    }
+    return fallbackCopy(text);
+  }
+
+  function refreshLogCache() {
+    return exec(CMD + ' logs').then(function (out) {
+      var text = String(out || '').trim() || '暂无日志：还没有规则生成/挂载记录。';
+      setLog(text);
+      return text;
+    });
+  }
+
+  function copyLogNow() {
+    showLogCard();
+    var text = state.logText || '暂无日志';
+    copyText(text).then(function () {
+      toast('日志已复制到剪贴板');
+    }, function () {
+      selectLog();
+      toast('复制失败，已展开日志，可长按全选复制', true);
+    });
+    // 复制后后台刷新一次，下次拿到最新；不阻塞点击手势。
+    refreshLogCache().then(function (t) {
+      if (t !== text) setLog(t);
+    })['catch'](function () {});
+    return Promise.resolve(true);
   }
 
   /* ---------------- 事件绑定 ---------------- */
@@ -623,6 +705,9 @@
     var di = $('domainInput');
     if (di) di.addEventListener('keydown', function (e) { if (e.key === 'Enter') add.click(); });
 
+    var clb = $('copyLogBtn');
+    if (clb) clb.addEventListener('click', guard(function () { return copyLogNow(); }));
+
     var actions = document.querySelectorAll('[data-act]');
     for (var i = 0; i < actions.length; i++) {
       (function (btn) {
@@ -636,7 +721,7 @@
             if ($('logCard')) $('logCard').classList.remove('hidden');
             return exec(CMD + ' update').then(function (out) {
               var text = String(out || '').trim();
-              if ($('logBox')) $('logBox').textContent = text || '无输出';
+              setLog(text || '无输出');
               toast(text.indexOf('OK') === 0 ? '已完成' : '更新未完成，看日志');
               return refreshAll();
             });
@@ -645,10 +730,7 @@
             return refreshAll().then(function () { toast('状态已刷新'); });
           }
           if (act === 'logs') {
-            if ($('logCard')) $('logCard').classList.remove('hidden');
-            return exec(CMD + ' logs').then(function (out) {
-              if ($('logBox')) $('logBox').textContent = out.trim() || '暂无日志';
-            });
+            return copyLogNow();
           }
           if (act === 'restore') {
             return exec(CMD + ' unmount').then(function () {

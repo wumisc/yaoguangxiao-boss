@@ -3,6 +3,10 @@
 > 去广告 · 跳广告 · 杀掉一切广告
 > 基于 KernelSU 4.2.0 的 hosts 规则拦截模块，仅供学习参考。
 
+## v1.9.2 / APK 0.4.2-m17（2026-12-03）
+
+「查看日志」改成「复制日志」：WebUI 拉取最近 60 行运行日志并直接写入剪贴板，优先用 `navigator.clipboard`，不支持时回退 `execCommand`；两种都失败就把日志展开成可选文本，长按全选复制。页面启动时预取一次日志，点击复制走缓存，避免异步拉取后丢失剪贴板手势。详见 `docs/SKIPPER-M18-2-LOG-CLIPBOARD.md`。
+
 ## v1.9.1 / APK 0.4.2-m17（2026-12-03）
 
 修复「学习总开关关不掉」：App 未启动、`/data/data/com.wumisc.skipper/files/learn` 还不存在时，旧逻辑只去改 App 的 `learn_config.json`，会直接返回 `ERR`，所以开关一直停在默认开。现在模块侧新增 `state/learn_master`（0/1）作为 App 配置尚未生成时的兜底状态，不再依赖 App 数据目录；App 已安装时会自动补 `files/learn` 和 `learn_config.json`，把关闭状态同步给 App。WebUI 关闭/开启都能立即生效，App 未运行时也只需点一次。详见 `docs/SKIPPER-M18-1-SWITCH-FIX.md`。

@@ -34,7 +34,7 @@ function makeEl(id) {
   return el;
 }
 
-function makeEnv(ksuFactory, shell) {
+function makeEnv(ksuFactory, shell, opts) {
   const els = {};
   const body = makeEl('body');
   const actions = ['reload', 'status', 'logs', 'restore'].map(a => { const e = makeEl('act-' + a); e.attrs['data-act'] = a; return e; });
@@ -44,6 +44,7 @@ function makeEnv(ksuFactory, shell) {
     getElementById(id) { if (!els[id]) els[id] = makeEl(id); return els[id]; },
     createElement() { return makeEl('new'); },
     querySelectorAll(sel) { return sel === '[data-act]' ? actions : []; },
+    execCommand(cmd) { doc.copied = cmd === 'copy'; return true; },
     addEventListener() {}
   };
   const cmds = [];
@@ -52,10 +53,12 @@ function makeEnv(ksuFactory, shell) {
   els.errorBar = makeEl('errorBar');
   els.errorBar._cls.add('hidden');
   const ksuObj = ksuFactory(cmds, hist);
+  const clipboard = [];
+  const nav = (opts && opts.noClipboard) ? {} : { clipboard: { writeText(t) { clipboard.push(String(t)); return Promise.resolve(); } } };
   const ctx = {
-    document: doc, navigator: {}, location: { href: 'ksu://webui' },
+    document: doc, navigator: nav, location: { href: 'ksu://webui' },
     setTimeout, clearTimeout, setInterval, clearInterval, Promise, console, JSON, String, Object, Array, Date,
-    requestAnimationFrame: cb => setTimeout(cb, 0), els, cmds, shell
+    requestAnimationFrame: cb => setTimeout(cb, 0), els, cmds, shell, clipboard
   };
   ctx.window = ctx;
   ctx.window.document = doc;
@@ -76,7 +79,7 @@ function fakeYgb(state) {
   return (cmd) => {
     if (/echo YGB_READY/.test(cmd)) return 'YGB_READY\n';
     if (/for d in/.test(cmd)) return 'YGB_DIR=/data/adb/modules/yaoguangxiao_boss\n';
-    if (/module\.prop/.test(cmd)) return 'version=v1.9.1\n';
+    if (/module\.prop/.test(cmd)) return 'version=v1.9.2\n';
     const status = () => ({
       schema: 2, link: 2, state: state.on, mounted: state.on === 'on' ? 'yes' : 'no',
       rules: state.on === 'on' ? state.rules : 0, base: state.base,
@@ -97,7 +100,7 @@ function fakeYgb(state) {
       lastImport: state.lastImport || '-',
       lastImportOk: state.lastImportOk === undefined ? 1 : state.lastImportOk,
       lastAttemptAt: 0,
-      moduleVersion: 'v1.9.1',
+      moduleVersion: 'v1.9.2',
       moduleTotal: 3,
       moduleNew: 0,
       moduleAt: 1764300000,
@@ -122,6 +125,7 @@ function fakeYgb(state) {
     if (/sync-learn/.test(cmd)) return 'OK 导入完成：新增 1 条\nOK hosts 已重新生成并挂载\n';
     if (/import-learn/.test(cmd)) return 'OK 导入完成：新增 1 条\n';
     if (/learn-now/.test(cmd)) return 'OK 已写入学习请求\n';
+    if (/\slogs$/.test(cmd)) return '[2026-12-03 01:30:00] 规则已生成: 15615 条域名\n';
     return 'OK\n';
   };
 }
@@ -310,6 +314,33 @@ function fakeYgb(state) {
     eq('S11 页面声明双主题', /name="color-scheme"/.test(INDEX), 'true');
     eq('S11 脚本监听系统主题', /prefers-color-scheme/.test(INDEX) && /addEventListener\('change'/.test(INDEX), 'true');
     eq('S11 CSS 含浅色变量', /:root\[data-theme="light"\]/.test(CSS), 'true');
+  }
+
+  // 场景 12：复制日志到剪贴板
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+    }));
+    await sleep(1400);
+    const logBtn = ctx.document.querySelectorAll('[data-act]').filter(b => b.attrs['data-act'] === 'logs')[0];
+    logBtn.click();
+    await sleep(250);
+    eq('S12 复制日志写入剪贴板', ctx.clipboard.some(t => t.indexOf('规则已生成') >= 0), 'true');
+    eq('S12 日志卡展开', ctx.els.logCard && ctx.els.logCard._cls.has('hidden'), 'false');
+  }
+
+  // 场景 13：Clipboard API 不可用时回退 execCommand
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+    }), undefined, { noClipboard: true });
+    await sleep(1400);
+    const logBtn = ctx.document.querySelectorAll('[data-act]').filter(b => b.attrs['data-act'] === 'logs')[0];
+    logBtn.click();
+    await sleep(150);
+    eq('S13 回退 execCommand 复制', ctx.document.copied, 'true');
   }
 
   console.log('\n==== WebUI 结果: PASS=' + pass + ' FAIL=' + fail + ' ====');

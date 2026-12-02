@@ -310,6 +310,15 @@ input::placeholder { color: var(--placeholder); }
 }
 
 /* ---------- 日志 ---------- */
+.log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.log-head h2 { margin: 0; }
+.log-copy { flex: none; padding: 7px 10px; font-size: 11px; }
 .log {
   margin: 0;
   max-height: 220px;
@@ -324,7 +333,12 @@ input::placeholder { color: var(--placeholder); }
   color: var(--log-text);
   white-space: pre-wrap;
   word-break: break-all;
+  width: 100%;
+  min-height: 150px;
+  resize: vertical;
+  display: block;
 }
+textarea.log { white-space: pre-wrap; }
 
 .hidden { display: none; }
 

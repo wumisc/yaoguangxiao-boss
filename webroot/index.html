@@ -44,7 +44,7 @@
         <h2>广告拦截总开关</h2>
         <p class="hint" id="mountHint">检测中…</p>
       </div>
-      <button id="toggle" class="switch" aria-label="广告拦截总开关">
+      <button id="toggle" class="switch" role="switch" aria-checked="false" aria-label="广告拦截总开关">
         <span class="knob"></span>
       </button>
     </div>
@@ -56,7 +56,7 @@
         <h2>强力模式 · 增强规则包</h2>
         <p class="hint" id="boostHint">加载中…</p>
       </div>
-      <button id="boostToggle" class="switch sm" aria-label="强力模式开关">
+      <button id="boostToggle" class="switch sm" role="switch" aria-checked="false" aria-label="强力模式开关">
         <span class="knob"></span>
       </button>
     </div>
@@ -89,49 +89,9 @@
       <div class="switch-row">
         <div>
           <h3>姚广孝学习总开关</h3>
-          <p class="hint">关 = 探针、手动学习、模块导入全停；已有规则仍生效</p>
+          <p class="hint">总开关为准：关掉后探针、手动学习、模块导入全部暂停；已有规则仍生效</p>
         </div>
-        <button id="learnMasterToggle" class="switch sm" aria-label="姚广孝学习总开关">
-          <span class="knob"></span>
-        </button>
-      </div>
-
-      <div class="switch-row">
-        <div>
-          <h3>姚广孝诊断</h3>
-          <p class="hint">关 = App 不统计事件/节点；模块仍保留必要日志</p>
-        </div>
-        <button id="diagToggle" class="switch sm" aria-label="姚广孝诊断开关">
-          <span class="knob"></span>
-        </button>
-      </div>
-
-      <div class="switch-row">
-        <div>
-          <h3>智能探针</h3>
-          <p class="hint">界面类名 + 清单指纹，不读 dex、不截图</p>
-        </div>
-        <button id="probeToggle" class="switch sm" aria-label="智能探针开关">
-          <span class="knob"></span>
-        </button>
-      </div>
-
-      <div class="switch-row">
-        <div>
-          <h3>深度补扫</h3>
-          <p class="hint">仅充电 + 熄屏 + 空闲，每天最多 1 个 App</p>
-        </div>
-        <button id="deepToggle" class="switch sm" aria-label="深度补扫开关">
-          <span class="knob"></span>
-        </button>
-      </div>
-
-      <div class="switch-row">
-        <div>
-          <h3>自动写入 hosts</h3>
-          <p class="hint">关 = 只收集；开 = 导入后立即应用</p>
-        </div>
-        <button id="learnToggle" class="switch sm" aria-label="自动写入 hosts 开关">
+        <button id="learnMasterToggle" class="switch sm" role="switch" aria-checked="false" aria-label="姚广孝学习总开关">
           <span class="knob"></span>
         </button>
       </div>

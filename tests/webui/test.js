@@ -23,6 +23,7 @@ function makeEl(id) {
     appendChild(k) { el.children.push(k); return k; },
     addEventListener(t, f) { (el.listeners[t] = el.listeners[t] || []).push(f); },
     getAttribute(n) { return el.attrs[n]; },
+    setAttribute(n, v) { el.attrs[n] = v; },
     remove() { el.removed = true; },
     click() { (el.listeners.click || []).forEach(f => f({})); }
   };
@@ -75,7 +76,7 @@ function fakeYgb(state) {
   return (cmd) => {
     if (/echo YGB_READY/.test(cmd)) return 'YGB_READY\n';
     if (/for d in/.test(cmd)) return 'YGB_DIR=/data/adb/modules/yaoguangxiao_boss\n';
-    if (/module\.prop/.test(cmd)) return 'version=v1.8.7\n';
+    if (/module\.prop/.test(cmd)) return 'version=v1.9.0\n';
     const status = () => ({
       schema: 2, link: 2, state: state.on, mounted: state.on === 'on' ? 'yes' : 'no',
       rules: state.on === 'on' ? state.rules : 0, base: state.base,
@@ -90,13 +91,13 @@ function fakeYgb(state) {
       appRunning: state.appRunning || 0,
       appFresh: state.appFresh === undefined ? 1 : state.appFresh,
       appAge: state.appAge === undefined ? 1 : state.appAge,
-      appVersion: state.appVersion || '0.4.0-m15',
+      appVersion: state.appVersion || '0.4.2-m17',
       reqPending: state.reqPending || 0,
       queue: state.queue || 0,
       lastImport: state.lastImport || '-',
       lastImportOk: state.lastImportOk === undefined ? 1 : state.lastImportOk,
       lastAttemptAt: 0,
-      moduleVersion: 'v1.8.7',
+      moduleVersion: 'v1.9.0',
       moduleTotal: 3,
       moduleNew: 0,
       moduleAt: 1764300000,
@@ -227,20 +228,17 @@ function fakeYgb(state) {
       exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
     }));
     await sleep(1200);
-    eq('S6 探针默认开', ctx.els.probeToggle._cls.has('on'), 'true');
-    eq('S6 深度默认开', ctx.els.deepToggle._cls.has('on'), 'true');
+    const INDEX = fs.readFileSync(path.join(path.dirname(APP), 'index.html'), 'utf8');
+    const CSS = fs.readFileSync(path.join(path.dirname(APP), 'style.css'), 'utf8');
     eq('S6 学习按钮可用', ctx.els.learnNowBtn.disabled, 'false');
     eq('S6 导入按钮可用', ctx.els.importLearnBtn.disabled, 'false');
     eq('S6 状态含队列/引擎', ctx.els.learnHint.textContent.indexOf('队列 2') >= 0 && ctx.els.learnHint.textContent.indexOf('就绪') >= 0, 'true');
-
-    ctx.els.probeToggle.click();
-    await sleep(900);
-    eq('S6 探针下发 off', ctx.cmds.some(c => /learn-probe-off$/.test(c.trim())), 'true');
-    eq('S6 探针不冒充深度', ctx.cmds.some(c => /learn-deep-off$/.test(c.trim())), 'false');
-
-    ctx.els.deepToggle.click();
-    await sleep(900);
-    eq('S6 深度下发 off', ctx.cmds.some(c => /learn-deep-off$/.test(c.trim())), 'true');
+    eq('S6 学习区只保留总开关', /id="(diagToggle|probeToggle|deepToggle|learnToggle)"/.test(INDEX), 'false');
+    const switchCount = (INDEX.match(/class="switch(?: sm)?"/g) || []).length;
+    const roleCount = (INDEX.match(/role="switch"/g) || []).length;
+    const ariaCount = (INDEX.match(/aria-checked="false"/g) || []).length;
+    eq('S6 所有开关有 switch 语义', switchCount === roleCount && switchCount === ariaCount, 'true');
+    eq('S6 CSS 有开/关文案', /content: "关"/.test(CSS) && /content: "开"/.test(CSS), 'true');
 
     ctx.els.importLearnBtn.click();
     await sleep(900);
@@ -278,8 +276,7 @@ function fakeYgb(state) {
     }));
     await sleep(1200);
     eq('S9 总开关显示关', ctx.els.learnMasterToggle._cls.has('on'), 'false');
-    eq('S9 探针禁用', ctx.els.probeToggle.disabled, 'true');
-    eq('S9 深度禁用', ctx.els.deepToggle.disabled, 'true');
+    eq('S9 总开关 aria 为关', ctx.els.learnMasterToggle.getAttribute('aria-checked'), 'false');
     eq('S9 学习按钮禁用', ctx.els.learnNowBtn.disabled, 'true');
     eq('S9 导入按钮禁用', ctx.els.importLearnBtn.disabled, 'true');
     eq('S9 同步按钮禁用', ctx.els.syncLearnBtn.disabled, 'true');
@@ -289,18 +286,30 @@ function fakeYgb(state) {
     eq('S9 下发 learn-master-on', ctx.cmds.some(c => /learn-master-on$/.test(c.trim())), 'true');
   }
 
-  // 场景 10：姚广孝诊断开关
+  // 场景 10：总开关点击后立即更新语义与外观
   {
-    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, appReady: 1, learnEnabled: true, diag: false };
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, appReady: 1, learnEnabled: true };
     const ctx = makeEnv((cmds) => ({
       exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
     }));
     await sleep(1200);
-    eq('S10 诊断显示关', ctx.els.diagToggle._cls.has('on'), 'false');
-    eq('S10 提示含诊断关', ctx.els.learnHint.textContent.indexOf('诊断 关') >= 0, 'true');
-    ctx.els.diagToggle.click();
+    eq('S10 总开关显示开', ctx.els.learnMasterToggle._cls.has('on'), 'true');
+    eq('S10 总开关 aria 为开', ctx.els.learnMasterToggle.getAttribute('aria-checked'), 'true');
+    ctx.els.learnMasterToggle.click();
+    await sleep(120);
+    eq('S10 点击后立即显示关', ctx.els.learnMasterToggle._cls.has('on'), 'false');
+    eq('S10 点击后立即更新 aria', ctx.els.learnMasterToggle.getAttribute('aria-checked'), 'false');
     await sleep(900);
-    eq('S10 下发 diag-on', ctx.cmds.some(c => /diag-on$/.test(c.trim())), 'true');
+    eq('S10 下发 learn-master-off', ctx.cmds.some(c => /learn-master-off$/.test(c.trim())), 'true');
+  }
+
+  // 场景 11：主题跟随系统
+  {
+    const INDEX = fs.readFileSync(path.join(path.dirname(APP), 'index.html'), 'utf8');
+    const CSS = fs.readFileSync(path.join(path.dirname(APP), 'style.css'), 'utf8');
+    eq('S11 页面声明双主题', /name="color-scheme"/.test(INDEX), 'true');
+    eq('S11 脚本监听系统主题', /prefers-color-scheme/.test(INDEX) && /addEventListener\('change'/.test(INDEX), 'true');
+    eq('S11 CSS 含浅色变量', /:root\[data-theme="light"\]/.test(CSS), 'true');
   }
 
   console.log('\n==== WebUI 结果: PASS=' + pass + ' FAIL=' + fail + ' ====');

@@ -1,6 +1,6 @@
 id=yaoguangxiao_boss
 name=姚广孝 BOSS
-version=v1.8.9
-versionCode=10092
+version=v1.9.0
+versionCode=10093
 author=DoubaoWork
-description=去广告·跳广告，hosts 规则共 15615 条（精选 251 + 增强 15364）。v1.8.9 继续做功耗与稳定性优化：首页状态分页收集、引擎每节点只清洗一次、诊断刷新降频、FileObserver 异常隔离；内置 APK 升级到 0.4.2-m17。KSU 4.2.0。仅供学习参考。
+description=去广告·跳广告，hosts 规则共 15615 条（精选 251 + 增强 15364）。v1.9.0 简化「姚广孝学习」区：只保留总开关，诊断/探针/深度补扫/自动写入不再单独露出；所有开关补齐 role/aria 与开/关文字，点击总开关后立即更新视觉。内置 APK 仍为 0.4.2-m17。KSU 4.2.0。仅供学习参考。

@@ -35,8 +35,8 @@ Y(){ /bin/sh "$MOD/bin/ygb" "$@"; }
 J(){ python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get(sys.argv[1],""))' "$1"; }
 
 echo "== 1. 版本与默认开关 =="
-eq "module.prop v1.8.7" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.8.7"
-eq "versionCode 10090" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10090"
+eq "module.prop v1.9.0" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.9.0"
+eq "versionCode 10093" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10093"
 Y build >/dev/null 2>&1
 S=$(Y ui-status)
 eq "默认学习总开关开" "$(printf '%s' "$S" | J learnEnabled)" "1"
@@ -145,16 +145,16 @@ eq "learn_request pkg" "$(python3 -c 'import json,sys; print(json.load(open(sys.
 echo "== 7. customize 版本种子 =="
 rm -f "$MOD/state/rules.ver"
 ( MODPATH="$MOD"; . "$MOD/customize.sh" >/dev/null 2>&1 )
-eq "rules.ver 已写入 10090" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10090"
+eq "rules.ver 已写入 10093" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10093"
 
 echo "== 8. 联动 v2：心跳 / 请求 / 失败回写 =="
 cat > "$APPDIR/status.json" <<'EOF'
-{"schema":2,"link":2,"appVersion":"0.4.0-m15","running":true,"heartbeatAt":1764300000}
+{"schema":2,"link":2,"appVersion":"0.4.2-m17","running":true,"heartbeatAt":1764300000}
 EOF
 touch "$APPDIR/status.json"
 S=$(Y ui-status)
 eq "App 状态新鲜" "$(printf '%s' "$S" | J appFresh)" "1"
-eq "App 版本回传" "$(printf '%s' "$S" | J appVersion)" "0.4.0-m15"
+eq "App 版本回传" "$(printf '%s' "$S" | J appVersion)" "0.4.2-m17"
 eq "无进程时 appReady=0" "$(printf '%s' "$S" | J appReady)" "0"
 Y learn-now com.demo.app >/dev/null
 S=$(Y ui-status)

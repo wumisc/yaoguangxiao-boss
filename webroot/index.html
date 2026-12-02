@@ -3,7 +3,21 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
 <title>姚广孝 BOSS</title>
+<script>
+(function () {
+  var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+  function apply() {
+    document.documentElement.setAttribute('data-theme', (!mq || mq.matches) ? 'dark' : 'light');
+  }
+  apply();
+  if (mq) {
+    if (mq.addEventListener) mq.addEventListener('change', apply);
+    else if (mq.addListener) mq.addListener(apply);
+  }
+})();
+</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>

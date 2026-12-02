@@ -1,6 +1,7 @@
 package com.wumisc.skipper.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -31,6 +32,11 @@ class SkipAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val heartbeat = Handler(Looper.getMainLooper())
     private var settings = Settings()
+    private var cachedSettings: Settings? = null
+    private var cachedConfig = EngineConfig()
+    private var screenW = 0
+    private var screenH = 0
+    private val windowManager by lazy { getSystemService(WindowManager::class.java) }
 
     private val session by lazy {
         SkipSession(
@@ -43,11 +49,13 @@ class SkipAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         graph.settings.setConnected(true)
         graph.stats.setConnected(true)
-        dbg("服务已连接")
+        dbg { "服务已连接" }
+        updateScreenSize()
         scope.launch {
             graph.settings.state.collect {
                 settings = it
-                dbg("设置更新 enabled=${it.enabled} 窗口=${it.windowMillis}ms 冷却=${it.cooldownMillis}ms 上限=${it.maxPerWindow}")
+                cachedSettings = null
+                dbg { "设置更新 enabled=${it.enabled} 窗口=${it.windowMillis}ms 冷却=${it.cooldownMillis}ms 上限=${it.maxPerWindow}" }
             }
         }
         heartbeat.post(heartbeatTask)
@@ -56,7 +64,7 @@ class SkipAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
-        dbg("服务断开")
+        dbg { "服务断开" }
         graph.settings.setConnected(false)
         graph.stats.setConnected(false)
         heartbeat.removeCallbacksAndMessages(null)
@@ -64,7 +72,14 @@ class SkipAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 旋转/分屏/折叠后重新取一次窗口边界；不需要每条事件都问 WindowManager。
+        updateScreenSize()
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+      try {
         if (event == null) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
@@ -85,14 +100,19 @@ class SkipAccessibilityService : AccessibilityService() {
         if (root == null) {
             if (diag) graph.stats.onRootNull(pkg, activityClass)
             graph.learn.onWindow(pkg, emptyList(), isStateEvent)
-            dbg("根节点为空 pkg=$pkg")
+            dbg { "根节点为空 pkg=$pkg" }
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        if (settings.enabled && !session.canHandle(now, isStateEvent)) {
+            if (diag) graph.stats.onThrottle(pkg)
+            dbg { "  节流：两条内容事件间隔 <70ms，丢弃（不抓树）" }
             return
         }
         val (w, h) = screenSize()
         val snapshot = SnapshotMapper.map(pkg, activityClass, root, w, h)
         if (diag) graph.stats.onNodes(snapshot.window.nodes.size)
-        val now = SystemClock.uptimeMillis()
-        dbg("事件 pkg=$pkg cls=${event.className} 节点=${snapshot.window.nodes.size} 屏=${w}x$h")
+        dbg { "事件 pkg=$pkg cls=${event.className} 节点=${snapshot.window.nodes.size} 屏=${w}x$h" }
 
         graph.learn.onWindow(pkg, snapshot.window.nodes, isStateEvent)
         if (!settings.enabled) return
@@ -100,16 +120,16 @@ class SkipAccessibilityService : AccessibilityService() {
         when (val verdict = session.onEvent(pkg, activityClass, snapshot.window, now, isStateEvent)) {
             null -> {
                 if (diag) graph.stats.onThrottle(pkg)
-                dbg("  节流：两条事件间隔 <70ms，丢弃")
+                dbg { "  节流：两条事件间隔 <70ms，丢弃" }
             }
             is Verdict.Skip -> {
                 if (diag) graph.stats.onVerdict("命中：${verdict.rule.title}", verdict.score, verdict.rule.id)
-                dbg("  命中 label=\"${verdict.node.label}\" 分数=${fmt(verdict.score)} 规则=${verdict.rule.id} 区域=${verdict.node.bounds}")
+                dbg { "  命中 label=\"${verdict.node.label}\" 分数=${fmt(verdict.score)} 规则=${verdict.rule.id} 区域=${verdict.node.bounds}" }
                 performSkip(verdict, snapshot, now)
             }
             is Verdict.Idle -> {
                 if (diag) graph.stats.onVerdict(reasonText(verdict.reason), verdict.best, verdict.ruleId)
-                dbg("  未命中 原因=${reasonText(verdict.reason)} 最高分=${fmt(verdict.best)} 规则=${verdict.ruleId ?: "-"}")
+                dbg { "  未命中 原因=${reasonText(verdict.reason)} 最高分=${fmt(verdict.best)} 规则=${verdict.ruleId ?: "-"}" }
                 if (verdict.reason == com.wumisc.skipper.engine.IdleReason.NO_NODE ||
                     verdict.reason == com.wumisc.skipper.engine.IdleReason.LOW_SCORE
                 ) {
@@ -127,11 +147,15 @@ class SkipAccessibilityService : AccessibilityService() {
                                 lastAt = System.currentTimeMillis(),
                             )
                         )
-                        dbg("  侦察：像跳过但没规则 label=\"${suspect.label}\" pkg=${suspect.pkg}")
+                        dbg { "  侦察：像跳过但没规则 label=\"${suspect.label}\" pkg=${suspect.pkg}" }
                     }
                 }
             }
         }
+      } catch (e: Exception) {
+        // 无障碍服务里任何一条坏节点/ROM 异常都不能把整个服务带崩。
+        dbg { "事件处理异常：${e.message}" }
+      }
     }
 
     /** 有些 ROM 上 rootInActiveWindow 为 null，退一步从 windows 里找活动的那个。 */
@@ -149,8 +173,8 @@ class SkipAccessibilityService : AccessibilityService() {
 
     private fun fmt(value: Float): String = String.format(java.util.Locale.US, "%.2f", value)
 
-    private fun dbg(message: String) {
-        if (settings.debugLog) graph.debug.append(message)
+    private inline fun dbg(message: () -> String) {
+        if (settings.debugLog) graph.debug.append(message())
     }
 
     private fun performSkip(verdict: Verdict.Skip, snapshot: AndroidSnapshot, now: Long) {
@@ -196,21 +220,37 @@ class SkipAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun config() = EngineConfig(
-        windowMillis = settings.windowMillis,
-        cooldownMillis = settings.cooldownMillis,
-        maxPerWindow = settings.maxPerWindow,
-        deniedPackages = settings.denyPackages.split(',').map { it.trim() }.filter { it.isNotEmpty() },
-    )
+    private fun config(): EngineConfig {
+        val current = settings
+        cachedSettings?.let { if (it == current) return cachedConfig }
+        cachedConfig = EngineConfig(
+            windowMillis = current.windowMillis,
+            cooldownMillis = current.cooldownMillis,
+            maxPerWindow = current.maxPerWindow,
+            deniedPackages = current.denyPackages.split(',').map { it.trim() }.filter { it.isNotEmpty() },
+        )
+        cachedSettings = current
+        return cachedConfig
+    }
 
-    private fun screenSize(): Pair<Int, Int> {
-        val wm = getSystemService(WindowManager::class.java)
+    private fun updateScreenSize() {
+        val wm = windowManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wm != null) {
             val bounds = wm.currentWindowMetrics.bounds
-            if (bounds.width() > 0 && bounds.height() > 0) return bounds.width() to bounds.height()
+            if (bounds.width() > 0 && bounds.height() > 0) {
+                screenW = bounds.width()
+                screenH = bounds.height()
+                return
+            }
         }
         val dm = resources.displayMetrics
-        return dm.widthPixels to dm.heightPixels
+        screenW = dm.widthPixels
+        screenH = dm.heightPixels
+    }
+
+    private fun screenSize(): Pair<Int, Int> {
+        if (screenW <= 0 || screenH <= 0) updateScreenSize()
+        return screenW to screenH
     }
 
     private val heartbeatTask = object : Runnable {
@@ -220,5 +260,5 @@ class SkipAccessibilityService : AccessibilityService() {
         }
     }
 
-    private companion object { const val HEARTBEAT_MS = 5_000L }
+    private companion object { const val HEARTBEAT_MS = 10_000L }
 }

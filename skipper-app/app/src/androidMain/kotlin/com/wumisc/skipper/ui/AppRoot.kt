@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.wumisc.skipper.data.Settings
 import com.wumisc.skipper.data.SkipHit
 import com.wumisc.skipper.engine.RulePack
@@ -89,13 +92,18 @@ fun AppRoot(versionName: String) {
     var showDebug by remember { androidx.compose.runtime.mutableStateOf(false) }
     var showLearn by remember { androidx.compose.runtime.mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1_000)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        // 只在界面可见（RESUMED）时每 5 秒走一次时钟；退到后台立即停，避免无意义唤醒。
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             now = System.currentTimeMillis()
+            while (true) {
+                delay(5_000)
+                now = System.currentTimeMillis()
+            }
         }
     }
-    val alive = now - aliveAt < 12_000
+    val alive = now - aliveAt < 25_000
 
     Box(
         Modifier

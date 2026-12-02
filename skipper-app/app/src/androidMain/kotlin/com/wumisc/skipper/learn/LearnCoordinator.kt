@@ -3,6 +3,7 @@ package com.wumisc.skipper.learn
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.FileObserver
 import com.wumisc.skipper.data.LearnStore
 import com.wumisc.skipper.engine.UiNode
@@ -14,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * L0/L1 的唯一入口。
@@ -30,10 +32,12 @@ class LearnCoordinator(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val dir = File(context.filesDir, "learn").apply { mkdirs() }
     private val checked = HashSet<String>()
-    private val windows = LinkedHashMap<String, CachedWindow>()
+    private val windows = ConcurrentHashMap<String, CachedWindow>()
+    @Volatile
     private var lastExternalPkg = ""
     private var observer: FileObserver? = null
     private var heartbeatJob: Job? = null
+    private var lastWindowCacheAt = 0L
 
     data class CachedWindow(val nodes: List<UiNode>, val at: Long)
 
@@ -52,7 +56,8 @@ class LearnCoordinator(
         heartbeatJob = scope.launch {
             while (isActive) {
                 store.heartbeat()
-                delay(HEARTBEAT_MS)
+                // 屏幕熄灭后没必要 15 秒写一次状态；60 秒仍能让模块判定 App 在线。
+                delay(if (isInteractive()) HEARTBEAT_MS else HEARTBEAT_SCREEN_OFF_MS)
             }
         }
     }
@@ -71,10 +76,17 @@ class LearnCoordinator(
     fun onWindow(pkg: String, nodes: List<UiNode>, isStateEvent: Boolean) {
         if (pkg.isBlank() || pkg == context.packageName) return
         if (!store.learnEnabled()) return
+        val previousPkg = lastExternalPkg
         lastExternalPkg = pkg
         store.setCurrentPackage(pkg)
-        windows[pkg] = CachedWindow(nodes, System.currentTimeMillis())
-        trimWindows()
+        // 内容事件可能每秒几十条；节点缓存最多 1 秒更新一次，避免复制整棵树。
+        // 切到新 App 时立刻更新，避免学习页读到上一个 App 的旧窗口。
+        val now = System.currentTimeMillis()
+        if (isStateEvent || pkg != previousPkg || now - lastWindowCacheAt >= WINDOW_CACHE_MS) {
+            windows[pkg] = CachedWindow(nodes, now)
+            lastWindowCacheAt = now
+            trimWindows()
+        }
 
         if (!isStateEvent) return
         if (!store.config().probe) return
@@ -215,6 +227,10 @@ class LearnCoordinator(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
     }.getOrElse { 0L }
 
+    private fun isInteractive(): Boolean = runCatching {
+        context.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+    }.getOrDefault(true)
+
     private fun trimWindows() {
         if (windows.size <= WINDOW_CACHE) return
         val oldest = windows.minByOrNull { it.value.at }?.key ?: return
@@ -223,6 +239,8 @@ class LearnCoordinator(
 
     private companion object {
         const val WINDOW_CACHE = 8
+        const val WINDOW_CACHE_MS = 1_000L
         const val HEARTBEAT_MS = 15_000L
+        const val HEARTBEAT_SCREEN_OFF_MS = 60_000L
     }
 }

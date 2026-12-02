@@ -17,9 +17,12 @@ class SkipSession(
         private set
 
     /**
-     * 返回 null = 这条事件被节流丢掉，没有进入判定。
-     * 状态变化事件不参与内容节流：开屏先来 STATE，紧接着的 CONTENT 很可能才带着「跳过」节点。
+     * 在抓取整棵无障碍树之前先问一句：这条内容事件是否已经被节流。
+     * 状态变化事件不参与内容节流：开屏先来 STATE，紧接着的 CONTENT 才可能带着「跳过」节点。
      */
+    fun canHandle(now: Long, isStateEvent: Boolean = false): Boolean =
+        isStateEvent || now - lastContentEventAt >= minEventGapMillis
+
     fun onEvent(
         pkg: String,
         activityClass: String?,
@@ -27,7 +30,7 @@ class SkipSession(
         now: Long,
         isStateEvent: Boolean = false,
     ): Verdict? {
-        if (!isStateEvent && now - lastContentEventAt < minEventGapMillis) return null
+        if (!canHandle(now, isStateEvent)) return null
         if (!isStateEvent) lastContentEventAt = now
 
         // 一个「窗口」= 一次进入前台，而不是一个 Activity。

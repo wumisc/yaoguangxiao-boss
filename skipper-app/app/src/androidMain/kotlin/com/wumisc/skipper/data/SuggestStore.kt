@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** 一条「待补充」建议：某个 App 的开屏按钮看着像跳过，但现有规则没覆盖。 */
 data class Suggestion(
@@ -30,6 +32,8 @@ class SuggestStore(private val file: File) {
     private val io = Executors.newSingleThreadExecutor { r ->
         Thread(r, "skipper-suggest").apply { isDaemon = true }
     }
+    private val pending = AtomicReference<List<Suggestion>>(emptyList())
+    private val scheduled = AtomicBoolean(false)
 
     fun record(s: Suggestion) {
         val existing = _items.value.firstOrNull { it.pkg == s.pkg && it.label == s.label }
@@ -56,8 +60,23 @@ class SuggestStore(private val file: File) {
     }
 
     private fun persist(items: List<Suggestion>) {
-        val text = items.joinToString("\n", transform = ::encode).let { if (it.isEmpty()) "" else it + "\n" }
-        io.execute { runCatching { file.writeText(text) } }
+        pending.set(items)
+        if (!scheduled.compareAndSet(false, true)) return
+        io.execute {
+            var changed = false
+            try {
+                // 同一波内容事件里的多条疑似建议合并成一次整文件写。
+                Thread.sleep(PERSIST_DEBOUNCE_MS)
+                val snapshot = pending.get()
+                val text = snapshot.joinToString("\n", transform = ::encode)
+                    .let { if (it.isEmpty()) "" else it + "\n" }
+                runCatching { file.writeText(text) }
+                changed = pending.get() !== snapshot
+            } finally {
+                scheduled.set(false)
+            }
+            if (changed) persist(pending.get())
+        }
     }
 
     private fun load(): List<Suggestion> {
@@ -83,5 +102,8 @@ class SuggestStore(private val file: File) {
         listOf(s.pkg, s.label, s.viewId.orEmpty(), s.activity.orEmpty(), "%.2f".format(s.score), s.hits.toString(), s.lastAt.toString())
             .joinToString("\t")
 
-    private companion object { const val MAX = 60 }
+    private companion object {
+        const val MAX = 60
+        const val PERSIST_DEBOUNCE_MS = 800L
+    }
 }

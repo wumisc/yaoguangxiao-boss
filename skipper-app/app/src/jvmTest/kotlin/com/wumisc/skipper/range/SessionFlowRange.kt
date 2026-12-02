@@ -103,6 +103,15 @@ class SessionFlowRange {
     }
 
     @Test
+    fun `抓树前的节流预检与判定一致`() {
+        val s = session()
+        assertTrue(s.canHandle(100))
+        s.onEvent("com.qiyi.video", "AdActivity", window(), now = 100)
+        assertTrue(!s.canHandle(150))
+        assertTrue(s.canHandle(200))
+    }
+
+    @Test
     fun `状态事件不被内容节流吞掉`() {
         val s = session()
         assertTrue(s.onEvent("com.qiyi.video", "AdActivity", window(), now = 100) is Verdict.Skip)

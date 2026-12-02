@@ -45,11 +45,16 @@ class LearnStore(private val context: Context) {
     private val moduleFile = File(dir, "module_status.json")
     private val requestFile = File(dir, "learn_request.json")
     private val prefs = context.getSharedPreferences("learn", Context.MODE_PRIVATE)
+    private val appVersionName by lazy {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
+            .getOrElse { "" }
+    }
 
     private val catalog: SdkCatalog = runCatching {
         SdkCatalog.parse(context.assets.open("learn/sdk_domains.tsv").bufferedReader().use { it.readText() })
     }.getOrElse { SdkCatalog(emptyList()) }
 
+    @Volatile
     private var config = LearnConfig()
     private var candidates: List<LearnCandidate> = emptyList()
     private var learned: List<LearnedDomain> = emptyList()
@@ -59,11 +64,16 @@ class LearnStore(private val context: Context) {
     private var lastScanAt = 0L
     private var lastStatusWrite = 0L
     private var currentPkg = ""
+    @Volatile
     private var lastError = ""
     private var lastHeartbeatAt = 0L
     private var lastRequestNonce = ""
     private var lastRequestAt = 0L
     private var lastRequestResult = ""
+    private var batteryCache = 0
+    private var batteryAt = 0L
+    private var thermalCache = 0
+    private var thermalAt = 0L
 
     private val _state = MutableStateFlow(LearnUiState())
     val state: StateFlow<LearnUiState> = _state.asStateFlow()
@@ -416,22 +426,34 @@ class LearnStore(private val context: Context) {
         scope.launch { writeStatus() }
     }
 
-    private fun appVersion(): String = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-    }.getOrElse { "" }
+    private fun appVersion(): String = appVersionName
 
-    private fun batteryPercent(): Int = runCatching {
-        val i = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = i?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        if (level < 0) 0 else (level * 100 / scale.coerceAtLeast(1))
-    }.getOrElse { 0 }
+    private fun batteryPercent(): Int {
+        val now = System.currentTimeMillis()
+        if (now - batteryAt < SENSOR_CACHE_MS) return batteryCache
+        val value = runCatching {
+            val i = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = i?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            if (level < 0) 0 else (level * 100 / scale.coerceAtLeast(1))
+        }.getOrElse { 0 }
+        batteryAt = now
+        batteryCache = value
+        return value
+    }
 
-    private fun thermalStatus(): Int = runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            context.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: 0
-        } else 0
-    }.getOrElse { 0 }
+    private fun thermalStatus(): Int {
+        val now = System.currentTimeMillis()
+        if (now - thermalAt < SENSOR_CACHE_MS) return thermalCache
+        val value = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                context.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: 0
+            } else 0
+        }.getOrElse { 0 }
+        thermalAt = now
+        thermalCache = value
+        return value
+    }
 
     @Synchronized
     private fun atomicWrite(file: File, text: String) {
@@ -457,6 +479,7 @@ class LearnStore(private val context: Context) {
         private const val LEARNED_LIMIT = 2000
         private const val QUEUE_LIMIT = 50
         private const val STATUS_INTERVAL_MS = 5_000L
+        private const val SENSOR_CACHE_MS = 30_000L
         private const val KEY_LAST_NONCE = "last_nonce"
 
         private val PROTECTED = listOf(

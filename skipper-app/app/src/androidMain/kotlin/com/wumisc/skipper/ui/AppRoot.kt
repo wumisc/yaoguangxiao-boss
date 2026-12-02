@@ -28,7 +28,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -77,33 +77,13 @@ private val NAV_ITEMS = listOf(
 fun AppRoot(versionName: String) {
     val context = LocalContext.current
     val graph = remember { context.graph }
-    val settings by graph.settings.state.collectAsState()
-    val connected by graph.settings.connected.collectAsState()
-    val aliveAt by graph.settings.aliveAt.collectAsState()
-    val hits by graph.hits.hits.collectAsState()
-    val userRules by graph.rules.userRules.collectAsState()
-    val suggestions by graph.suggest.items.collectAsState()
-    val stats by graph.stats.state.collectAsState()
-    val learn by graph.learn.state.collectAsState()
-
-    val debugLines by graph.debug.lines.collectAsState()
+    // 只在这里收集「所有页面都要用」的设置。其余状态放到各自页面里收集，
+    // 避免停留在规则页/设置页时，首页的统计、记录、学习状态每秒钟把整棵树重组一遍。
+    val settings by graph.settings.state.collectAsStateWithLifecycle()
     var tab by remember { mutableIntStateOf(0) }
     var rulesTab by remember { mutableIntStateOf(0) }
     var showDebug by remember { androidx.compose.runtime.mutableStateOf(false) }
     var showLearn by remember { androidx.compose.runtime.mutableStateOf(false) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
-        // 只在界面可见（RESUMED）时每 5 秒走一次时钟；退到后台立即停，避免无意义唤醒。
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            now = System.currentTimeMillis()
-            while (true) {
-                delay(5_000)
-                now = System.currentTimeMillis()
-            }
-        }
-    }
-    val alive = now - aliveAt < 25_000
 
     Box(
         Modifier
@@ -126,6 +106,7 @@ fun AppRoot(versionName: String) {
         ) {
             Box(Modifier.weight(1f)) {
                 if (showDebug) {
+                    val debugLines by graph.debug.lines.collectAsStateWithLifecycle()
                     DebugScreen(
                         lines = debugLines,
                         debugOn = settings.debugLog,
@@ -136,6 +117,7 @@ fun AppRoot(versionName: String) {
                     return@Box
                 }
                 if (showLearn) {
+                    val learn by graph.learn.state.collectAsStateWithLifecycle()
                     LearnCenterScreen(
                         state = learn,
                         onBack = {
@@ -158,7 +140,26 @@ fun AppRoot(versionName: String) {
                     return@Box
                 }
                 when (Tab.entries[tab]) {
-                    Tab.HOME -> HomeScreen(
+                    Tab.HOME -> {
+                        val connected by graph.settings.connected.collectAsStateWithLifecycle()
+                        val aliveAt by graph.settings.aliveAt.collectAsStateWithLifecycle()
+                        val hits by graph.hits.hits.collectAsStateWithLifecycle()
+                        val stats by graph.stats.state.collectAsStateWithLifecycle()
+                        val learn by graph.learn.state.collectAsStateWithLifecycle()
+                        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                        val lifecycleOwner = LocalLifecycleOwner.current
+                        LaunchedEffect(lifecycleOwner) {
+                            // 只在首页可见（RESUMED）时每 5 秒走一次时钟；退后台或换页立即停。
+                            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                                now = System.currentTimeMillis()
+                                while (true) {
+                                    delay(5_000)
+                                    now = System.currentTimeMillis()
+                                }
+                            }
+                        }
+                        val alive = now - aliveAt < 25_000
+                        HomeScreen(
                         settings = settings,
                         connected = connected,
                         alive = alive,
@@ -171,9 +172,13 @@ fun AppRoot(versionName: String) {
                         onEnabledChange = { on -> graph.settings.edit { it.copy(enabled = on) } },
                         onOpenAccessibility = { openAccessibility(context) },
                         onOpenLearn = { showLearn = true },
-                    )
+                        )
+                    }
 
-                    Tab.RULES -> RulesScreen(
+                    Tab.RULES -> {
+                        val userRules by graph.rules.userRules.collectAsStateWithLifecycle()
+                        val suggestions by graph.suggest.items.collectAsStateWithLifecycle()
+                        RulesScreen(
                         settings = settings,
                         userRules = userRules,
                         importedCount = graph.rules.importedRules.size,
@@ -215,15 +220,21 @@ fun AppRoot(versionName: String) {
                         },
                         onIgnoreSuggestion = { s -> graph.suggest.ignore(s.pkg, s.label) },
                         onClearSuggestions = { graph.suggest.clear() },
-                    )
+                        )
+                    }
 
-                    Tab.LOG -> LogScreen(
+                    Tab.LOG -> {
+                        val hits by graph.hits.hits.collectAsStateWithLifecycle()
+                        LogScreen(
                         hits = hits,
                         onClear = { graph.hits.clear() },
                         onExport = { copyHits(context, hits) },
-                    )
+                        )
+                    }
 
-                    Tab.SETTINGS -> SettingsScreen(
+                    Tab.SETTINGS -> {
+                        val learn by graph.learn.state.collectAsStateWithLifecycle()
+                        SettingsScreen(
                         settings = settings,
                         versionName = versionName,
                         learnEnabled = learn.config.learnEnabled,
@@ -237,7 +248,8 @@ fun AppRoot(versionName: String) {
                         onClearHistory = { graph.hits.clear() },
                         onOpenAccessibility = { openAccessibility(context) },
                         onOpenDebug = { showDebug = true },
-                    )
+                        )
+                    }
                 }
             }
         }

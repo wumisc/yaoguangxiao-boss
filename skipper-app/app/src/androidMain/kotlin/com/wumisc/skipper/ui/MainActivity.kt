@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.LocalView
 import com.wumisc.skipper.graph
 import com.wumisc.skipper.ui.theme.SkipperTheme
 import androidx.core.view.WindowCompat
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -49,6 +48,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private val versionName: String by lazy {
-        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0.4.1-m16"
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0.4.2-m17"
     }
 }

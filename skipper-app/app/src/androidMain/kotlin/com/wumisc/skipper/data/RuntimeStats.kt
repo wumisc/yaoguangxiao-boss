@@ -86,7 +86,7 @@ class RuntimeStatsStore {
         lastClass = activityClass.orEmpty()
         lastAt = System.currentTimeMillis()
         lastReason = "根节点为空（ROM 可能限制读取）"
-        publish(force = true)
+        publish()
     }
 
     fun onThrottle(pkg: String) {
@@ -102,7 +102,7 @@ class RuntimeStatsStore {
         lastScore = score
         lastRule = ruleId.orEmpty()
         lastAt = System.currentTimeMillis()
-        publish(force = true)
+        publish()
     }
 
     fun onNodes(count: Int) {

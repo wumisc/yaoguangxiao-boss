@@ -33,15 +33,23 @@ object SkipEngine {
         var best: Verdict.Skip? = null
         var bestScore = 0f
         var bestRule: String? = null
+        // 不可点、无尺寸的节点无论哪条规则都不可能命中，先筛掉再清洗文字。
+        val features = window.nodes.mapNotNull { node ->
+            if ((!node.clickable && !node.clickableAncestor) || node.bounds.width <= 0 || node.bounds.height <= 0) {
+                null
+            } else {
+                NodeFeatures(node)
+            }
+        }
 
         for (rule in applicable) {
-            for (node in window.nodes) {
-                val score = Scoring.score(node, rule, window)
+            for (f in features) {
+                val score = Scoring.score(f, rule, window)
                 if (score <= 0f) continue
-                if (score > bestScore || (score == bestScore && best != null && node.bounds.area < best.node.bounds.area)) {
+                if (score > bestScore || (score == bestScore && best != null && f.node.bounds.area < best.node.bounds.area)) {
                     bestScore = score
                     bestRule = rule.id
-                    best = Verdict.Skip(node, rule, score)
+                    best = Verdict.Skip(f.node, rule, score)
                 }
             }
         }

@@ -1,6 +1,6 @@
 id=yaoguangxiao_boss
 name=姚广孝 BOSS
-version=v1.8.8
-versionCode=10091
+version=v1.8.9
+versionCode=10092
 author=DoubaoWork
-description=去广告·跳广告，hosts 规则共 15615 条（精选 251 + 增强 15364）。v1.8.8 新增深色/浅色跟随系统：KSU WebUI 监听 prefers-color-scheme 实时切换，APK 主题仍支持跟随/浅色/深色并同步状态栏图标；内置 APK 升级到 0.4.1-m16，并完成功耗与稳定性优化。KSU 4.2.0。仅供学习参考。
+description=去广告·跳广告，hosts 规则共 15615 条（精选 251 + 增强 15364）。v1.8.9 继续做功耗与稳定性优化：首页状态分页收集、引擎每节点只清洗一次、诊断刷新降频、FileObserver 异常隔离；内置 APK 升级到 0.4.2-m17。KSU 4.2.0。仅供学习参考。

@@ -58,7 +58,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
 
     fun markAlive(now: Long) {
         _aliveAt.value = now
-        // 心跳每 5 秒一次；只把最近一次落盘，避免每 5 秒都写一次 SharedPreferences。
+        // 服务心跳每 10 秒一次；只把最近一次落盘，避免每次心跳都写 SharedPreferences。
         if (now - lastAlivePersist >= ALIVE_PERSIST_MS) {
             lastAlivePersist = now
             prefs.edit().putLong(KEY_ALIVE, now).apply()

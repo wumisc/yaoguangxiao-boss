@@ -179,13 +179,16 @@ class LearnCoordinator(
         @Suppress("DEPRECATION")
         observer = object : FileObserver(dir, CREATE or CLOSE_WRITE or MOVED_TO) {
             override fun onEvent(event: Int, path: String?) {
-                when (path) {
-                    "learn_request.json" -> handlePendingRequest()
-                    "learn_config.json" -> store.reloadConfig()
-                    "module_status.json" -> store.reloadModuleStatus()
+                // FileObserver 回调在独立线程，任何一次坏文件/竞态都不能把进程带崩。
+                runCatching {
+                    when (path) {
+                        "learn_request.json" -> handlePendingRequest()
+                        "learn_config.json" -> store.reloadConfig()
+                        "module_status.json" -> store.reloadModuleStatus()
+                    }
                 }
             }
-        }.also { it.startWatching() }
+        }.also { runCatching { it.startWatching() } }
     }
 
     private fun handlePendingRequest() {

@@ -3,6 +3,10 @@
 > 去广告 · 跳广告 · 杀掉一切广告
 > 基于 KernelSU 4.2.0 的 hosts 规则拦截模块，仅供学习参考。
 
+## v1.9.4 / APK 0.4.3-m19（2026-12-05）
+
+修掉跳广告服务打断输入的问题：输入法弹出（窗口列表里存在 `TYPE_INPUT_METHOD`）或事件来自输入法包名时，无障碍服务整窗静默——不抓树、不学习、不点击；引擎再加一层保险，窗口里只要有 `focused && editable` 的输入框就直接返回 `FOCUSED_INPUT`。对应现象是闲鱼改收货地址时点输入框、键盘立刻自己收回。APK 升到 0.4.3-m19 / versionCode 21，内置包同步更新。顺带修掉 `lastImportAt` 跨秒导致的偶发测试抖动。
+
 ## v1.9.3 / APK 0.4.2-m17（2026-12-03）
 
 修掉学习总开关的“默认开启”回弹：App 的 `learn_config.json` 默认 `learnEnabled: true`，旧逻辑让它压过模块的 `state/learn_master`；现在模块状态优先，并在 App 首次启动前补种配置，App 旧配置里的 true 不会再顶回关闭状态。WebUI 三个开关都改为点击即时切换、命令失败回滚，不再出现 toast 已关但开关仍金色的窗口。日志补写开关/规则审计记录，继续用「复制日志」写入剪贴板。公共规则按 anti-AD / AdGuard / AdAway / AdBlock Hosts Lite 最新快照重建，统一为精确域名颗粒度：精选 251 + 增强 21650 = 21901 条。详见 `docs/SKIPPER-M18-3-SWITCH-RULES.md`。

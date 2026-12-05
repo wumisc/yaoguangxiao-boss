@@ -9,6 +9,8 @@ import android.os.SystemClock
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import android.view.inputmethod.InputMethodManager
 import com.wumisc.skipper.data.SkipHit
 import com.wumisc.skipper.data.Settings
 import com.wumisc.skipper.engine.EngineConfig
@@ -36,6 +38,8 @@ class SkipAccessibilityService : AccessibilityService() {
     private var cachedConfig = EngineConfig()
     private var screenW = 0
     private var screenH = 0
+    /** 系统里已启用的输入法包名；输入法窗口一律不碰。 */
+    private var imePackages: Set<String> = emptySet()
     private val windowManager by lazy { getSystemService(WindowManager::class.java) }
 
     private val session by lazy {
@@ -51,6 +55,7 @@ class SkipAccessibilityService : AccessibilityService() {
         graph.stats.setConnected(true)
         dbg { "服务已连接" }
         updateScreenSize()
+        refreshImePackages()
         scope.launch {
             graph.settings.state.collect {
                 settings = it
@@ -76,6 +81,7 @@ class SkipAccessibilityService : AccessibilityService() {
         super.onConfigurationChanged(newConfig)
         // 旋转/分屏/折叠后重新取一次窗口边界；不需要每条事件都问 WindowManager。
         updateScreenSize()
+        refreshImePackages()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -87,6 +93,9 @@ class SkipAccessibilityService : AccessibilityService() {
 
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg.isBlank()) return
+        // 输入法正在显示：整窗静默，不抓树、不学习、不点击。
+        // Flutter / WebView 的输入框在无障碍树被反复读取时容易丢焦点，输入法会被顶回去。
+        if (isImeScene(pkg)) return
         val eventType = event.eventType
         val activityClass = event.className?.toString()
         val isStateEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -162,8 +171,27 @@ class SkipAccessibilityService : AccessibilityService() {
     private fun activeRoot(): AccessibilityNodeInfo? =
         runCatching { windows.firstOrNull { it.isActive }?.root ?: windows.firstOrNull()?.root }.getOrNull()
 
+    private fun refreshImePackages() {
+        val imm = getSystemService(InputMethodManager::class.java) ?: return
+        imePackages = runCatching { imm.enabledInputMethodList.map { it.packageName }.toSet() }
+            .getOrDefault(emptySet())
+    }
+
+    /**
+     * 当前是否处于输入状态：
+     * 1. 事件来自输入法包名；
+     * 2. 窗口列表里存在 TYPE_INPUT_METHOD 的窗口（键盘已弹出）。
+     * 两种情况都不该有任何点击与抓树行为。
+     */
+    private fun isImeScene(pkg: String): Boolean {
+        if (pkg in imePackages) return true
+        return runCatching { windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } }
+            .getOrDefault(false)
+    }
+
     private fun reasonText(reason: com.wumisc.skipper.engine.IdleReason): String = when (reason) {
         com.wumisc.skipper.engine.IdleReason.BLOCKED_PACKAGE -> "包名在黑名单里（金融/支付/政务/系统）"
+        com.wumisc.skipper.engine.IdleReason.FOCUSED_INPUT -> "输入框正在输入，整窗暂停"
         com.wumisc.skipper.engine.IdleReason.WINDOW_EXPIRED -> "超过工作窗口，本界面不再动作"
         com.wumisc.skipper.engine.IdleReason.WINDOW_LIMIT -> "本界面已点满次数"
         com.wumisc.skipper.engine.IdleReason.COOLDOWN -> "冷却中"

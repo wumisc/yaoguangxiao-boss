@@ -16,6 +16,8 @@ object SkipEngine {
         if (Safety.isBlocked(window.pkg)) return Verdict.Idle(IdleReason.BLOCKED_PACKAGE)
         if (Safety.isDenied(window.pkg, config.deniedPackages)) return Verdict.Idle(IdleReason.BLOCKED_PACKAGE)
         if (window.nodes.isEmpty()) return Verdict.Idle(IdleReason.NO_NODE)
+        // 有输入框正在接收输入时整窗静默：任何点击都会抢走焦点、把输入法顶掉。
+        if (window.nodes.any { it.focused && it.editable }) return Verdict.Idle(IdleReason.FOCUSED_INPUT)
 
         if (now - state.openedAt > config.windowMillis) {
             return Verdict.Idle(IdleReason.WINDOW_EXPIRED)

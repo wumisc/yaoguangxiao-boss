@@ -23,6 +23,9 @@ data class UiNode(
     val clickable: Boolean = false,
     /** 自身不可点，但有可点的祖先（后面那条链能点）。 */
     val clickableAncestor: Boolean = false,
+    /** 输入框正在接收输入：这类窗口一律不动，避免把输入法顶掉。 */
+    val focused: Boolean = false,
+    val editable: Boolean = false,
     val depth: Int = 0,
 ) {
     val label: String get() = text?.takeIf { it.isNotBlank() } ?: desc ?: ""

@@ -57,6 +57,7 @@ sealed interface Verdict {
 
 enum class IdleReason {
     BLOCKED_PACKAGE,
+    FOCUSED_INPUT,
     WINDOW_EXPIRED,
     WINDOW_LIMIT,
     COOLDOWN,

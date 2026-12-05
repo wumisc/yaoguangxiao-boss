@@ -38,8 +38,8 @@ EXPECT_RULES=$((BASE_N + BOOST_N))
 J(){ python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get(sys.argv[1],""))' "$1"; }
 
 echo "== 1. 版本与默认开关 =="
-eq "module.prop v1.9.3" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.9.3"
-eq "versionCode 10096" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10096"
+eq "module.prop v1.9.4" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.9.4"
+eq "versionCode 10097" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10097"
 Y build >/dev/null 2>&1
 S=$(Y ui-status)
 eq "默认学习总开关开" "$(printf '%s' "$S" | J learnEnabled)" "1"
@@ -189,7 +189,7 @@ eq "learn_request pkg" "$(python3 -c 'import json,sys; print(json.load(open(sys.
 echo "== 7. customize 版本种子 =="
 rm -f "$MOD/state/rules.ver"
 ( MODPATH="$MOD"; . "$MOD/customize.sh" >/dev/null 2>&1 )
-eq "rules.ver 已写入 10096" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10096"
+eq "rules.ver 已写入 10097" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10097"
 
 echo "== 8. 联动 v2：心跳 / 请求 / 失败回写 =="
 cat > "$APPDIR/status.json" <<'EOF'

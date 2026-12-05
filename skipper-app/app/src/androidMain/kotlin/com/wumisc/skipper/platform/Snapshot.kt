@@ -43,6 +43,8 @@ object SnapshotMapper {
                     bounds = Box(rect.left, rect.top, rect.right, rect.bottom),
                     clickable = node.isClickable,
                     clickableAncestor = parentClickable,
+                    focused = node.isFocused,
+                    editable = node.isEditable,
                     depth = depth,
                 )
                 index[id] = node

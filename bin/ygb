@@ -685,7 +685,8 @@ write_module_status() {
   now=$(date +%s 2>/dev/null || echo 0)
   last_at=$(cat "$LAST_IMPORT_AT_FILE" 2>/dev/null | tr -dc '0-9')
   [ -n "$last_at" ] || last_at=0
-  [ "$ok" = true ] && last_at=$now
+  # 成功时状态和文件必须用同一个时间戳，否则跨秒会让下一条失败用例读到差 1 秒的旧值。
+  [ "$ok" = true ] && { last_at=$now; date +%s > "$LAST_IMPORT_AT_FILE" 2>/dev/null; }
   printf '{"schema":2,"link":2,"moduleVersion":"%s","lastImportAt":%s,"lastAttemptAt":%s,"ok":%s,"newCount":%s,"totalLearned":%s,"mounted":%s,"autoApply":%s,"rules":%s,"error":"%s"}\n' \
     "$modver" "$last_at" "$now" "$ok" "$new" "$total" "$mounted" "$auto" "$rules" "$err" > "$APP_MODULE_STATUS.tmp" 2>/dev/null || return 0
   mv "$APP_MODULE_STATUS.tmp" "$APP_MODULE_STATUS" 2>/dev/null

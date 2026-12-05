@@ -95,4 +95,32 @@ class SkipEngineTest {
         val v = SkipEngine.decide(win(pkg = "com.android.systemui", nodes = listOf(skipBtn())), rules, cfg, fresh, now = 1000)
         assertEquals(IdleReason.BLOCKED_PACKAGE, (v as Verdict.Idle).reason)
     }
+
+    @Test
+    fun `有输入框聚焦时整窗不点`() {
+        val input = UiNode(
+            id = 9, text = "", viewId = "com.taobao.idlefish:id/address_input",
+            className = "android.widget.EditText",
+            bounds = Box(80, 1200, 1000, 1320),
+            clickable = true, focused = true, editable = true, depth = 10,
+        )
+        val v = SkipEngine.decide(
+            win(pkg = "com.taobao.idlefish", nodes = listOf(input, skipBtn())), rules, cfg, fresh, now = 1000,
+        )
+        assertEquals(IdleReason.FOCUSED_INPUT, (v as Verdict.Idle).reason)
+    }
+
+    @Test
+    fun `输入框未聚焦时不影响跳过`() {
+        val input = UiNode(
+            id = 9, text = "", viewId = "com.taobao.idlefish:id/address_input",
+            className = "android.widget.EditText",
+            bounds = Box(80, 1200, 1000, 1320),
+            clickable = true, depth = 10,
+        )
+        val v = SkipEngine.decide(
+            win(pkg = "com.taobao.idlefish", nodes = listOf(input, skipBtn())), rules, cfg, fresh, now = 1000,
+        )
+        assertTrue("未聚焦不该挡跳过：$v", v is Verdict.Skip)
+    }
 }

@@ -1,6 +1,6 @@
 # 姚广孝 BOSS 规则更新清单（模块端按行解析，不做 JSON）
-# generated=2026-12-03 02:33:52
-version=10096
+# generated=2026-12-05 13:30:51
+version=10097
 base.txt 251 sha256=f4201da11471709fff628866c9b28e5c8d78c9c531fe84297066751756f24ec7
 boost.txt 21650 sha256=d0c210ec461ad434f4ff5b1153b84552b374ecfc8cd2837ec5d037f43cda732b
 white.txt 104 sha256=3d9f2abc1cb0e1a076edab34e468fa688eb53b705ebf5e1927e04a7e81ff6cbb

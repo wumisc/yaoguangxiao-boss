@@ -327,8 +327,8 @@
       read: function () { return state.boostOn; },
       write: function (v) { state.boostOn = v; },
       send: function (on) { return exec(CMD + (on ? ' boost-on' : ' boost-off')); },
-      blocked: function () { return !state.on; },
-      blockedMsg: '总开关已关闭，请先打开总开关',
+      blocked: function () { return !state.on || switches.master.busy(); },
+      blockedMsg: '总开关正在切换，稍等一下',
       after: function (settled) {
         if (settled) toast(state.boostOn ? '强力模式已开启' : '强力模式已关闭');
         refreshStatus(true);

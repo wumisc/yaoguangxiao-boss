@@ -27,11 +27,10 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,11 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import com.wumisc.skipper.data.Settings
-import com.wumisc.skipper.data.SkipHit
 import com.wumisc.skipper.engine.RulePack
 import com.wumisc.skipper.graph
 import com.wumisc.skipper.ui.home.HomeScreen
@@ -55,12 +50,9 @@ import com.wumisc.skipper.ui.rules.RulesScreen
 import com.wumisc.skipper.ui.settings.DebugScreen
 import com.wumisc.skipper.ui.settings.SettingsScreen
 import com.wumisc.skipper.ui.theme.Gold
-import com.wumisc.skipper.util.isThisWeek
-import com.wumisc.skipper.util.isToday
 import io.github.wumisc.liquidglass.GlassStyle
 import io.github.wumisc.liquidglass.LiquidGlassNavBar
 import io.github.wumisc.liquidglass.NavItem
-import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -77,13 +69,10 @@ private val NAV_ITEMS = listOf(
 fun AppRoot(versionName: String) {
     val context = LocalContext.current
     val graph = remember { context.graph }
-    // 只在这里收集「所有页面都要用」的设置。其余状态放到各自页面里收集，
-    // 避免停留在规则页/设置页时，首页的统计、记录、学习状态每秒钟把整棵树重组一遍。
-    val settings by graph.settings.state.collectAsStateWithLifecycle()
     var tab by remember { mutableIntStateOf(0) }
     var rulesTab by remember { mutableIntStateOf(0) }
-    var showDebug by remember { androidx.compose.runtime.mutableStateOf(false) }
-    var showLearn by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var showDebug by remember { mutableStateOf(false) }
+    var showLearn by remember { mutableStateOf(false) }
 
     Box(
         Modifier
@@ -105,149 +94,21 @@ fun AppRoot(versionName: String) {
                 .padding(bottom = if (navVisible) 96.dp else 0.dp),
         ) {
             Box(Modifier.weight(1f)) {
-                if (showDebug) {
-                    val debugLines by graph.debug.lines.collectAsStateWithLifecycle()
-                    DebugScreen(
-                        lines = debugLines,
-                        debugOn = settings.debugLog,
-                        onCopy = { copyDebug(context, graph.debug.exportText()) },
-                        onClear = { graph.debug.clear() },
-                        onClose = { showDebug = false },
-                    )
-                    return@Box
-                }
-                if (showLearn) {
-                    val learn by graph.learn.state.collectAsStateWithLifecycle()
-                    LearnCenterScreen(
-                        state = learn,
+                when {
+                    showDebug -> DebugRoute(onClose = { showDebug = false })
+                    showLearn -> LearnRoute(
                         onBack = {
                             showLearn = false
                             graph.learn.refresh()
                         },
-                        onLearnNow = { graph.learn.learnNow() },
-                        onConfirm = { graph.learn.confirm(it) },
-                        onIgnore = { graph.learn.ignore(it) },
-                        onRemoveLearned = { graph.learn.removeLearned(it) },
-                        onSetProbe = { graph.learn.setProbe(it) },
-                        onSetAutoImport = { graph.learn.setAutoImport(it) },
-                        onSetLearnEnabled = { graph.learn.setLearnEnabled(it) },
-                        onSetDiag = { on ->
-                            graph.learn.setDiag(on)
-                            if (!on) graph.stats.reset()
-                        },
-                        onRefresh = { graph.learn.refresh() },
                     )
-                    return@Box
-                }
-                when (Tab.entries[tab]) {
-                    Tab.HOME -> {
-                        val connected by graph.settings.connected.collectAsStateWithLifecycle()
-                        val aliveAt by graph.settings.aliveAt.collectAsStateWithLifecycle()
-                        val hits by graph.hits.hits.collectAsStateWithLifecycle()
-                        val stats by graph.stats.state.collectAsStateWithLifecycle()
-                        val learn by graph.learn.state.collectAsStateWithLifecycle()
-                        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                        val lifecycleOwner = LocalLifecycleOwner.current
-                        LaunchedEffect(lifecycleOwner) {
-                            // 只在首页可见（RESUMED）时每 5 秒走一次时钟；退后台或换页立即停。
-                            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                                now = System.currentTimeMillis()
-                                while (true) {
-                                    delay(5_000)
-                                    now = System.currentTimeMillis()
-                                }
-                            }
-                        }
-                        val alive = now - aliveAt < 25_000
-                        HomeScreen(
-                        settings = settings,
-                        connected = connected,
-                        alive = alive,
-                        todayCount = hits.count { isToday(it.at) },
-                        weekCount = hits.count { isThisWeek(it.at) },
-                        totalCount = hits.size,
-                        latest = hits.firstOrNull(),
-                        stats = stats,
-                        learn = learn,
-                        onEnabledChange = { on -> graph.settings.edit { it.copy(enabled = on) } },
-                        onOpenAccessibility = { openAccessibility(context) },
-                        onOpenLearn = { showLearn = true },
-                        )
-                    }
-
-                    Tab.RULES -> {
-                        val userRules by graph.rules.userRules.collectAsStateWithLifecycle()
-                        val suggestions by graph.suggest.items.collectAsStateWithLifecycle()
-                        RulesScreen(
-                        settings = settings,
-                        userRules = userRules,
-                        importedCount = graph.rules.importedRules.size,
-                        denyList = settings.denyPackages.split(',').map { it.trim() }.filter { it.isNotEmpty() },
-                        suggestions = suggestions,
-                        tab = rulesTab,
-                        onTabChange = { rulesTab = it },
-                        onTogglePack = { pack, on ->
-                            graph.settings.edit {
-                                when (pack) {
-                                    RulePack.GENERAL -> it.copy(packGeneral = on)
-                                    RulePack.VIDEO -> it.copy(packVideo = on)
-                                    RulePack.IMPORTED -> it.copy(packImported = on)
-                                    RulePack.USER -> it
-                                }
-                            }
-                        },
-                        onAddUserRule = {
-                            promptAddRule(context) { pkg, text ->
-                                graph.rules.addUser(pkg, text)
-                            }
-                        },
-                        onRemoveUserRule = { graph.rules.removeUser(it) },
-                        onAddDeny = {
-                            promptText(context, "永不跳过", "包名，例如 com.coolapk.market") { pkg ->
-                                val cur = graph.settings.state.value.denyPackages.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                                if (pkg.isNotBlank() && pkg !in cur) {
-                                    graph.settings.edit { it.copy(denyPackages = (cur + pkg).joinToString(",")) }
-                                }
-                            }
-                        },
-                        onRemoveDeny = { pkg ->
-                            val cur = graph.settings.state.value.denyPackages.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                            graph.settings.edit { it.copy(denyPackages = cur.filterNot { it == pkg }.joinToString(",")) }
-                        },
-                        onAddSuggestion = { s ->
-                            graph.rules.addUser(s.pkg, s.label)
-                            graph.suggest.ignore(s.pkg, s.label)
-                        },
-                        onIgnoreSuggestion = { s -> graph.suggest.ignore(s.pkg, s.label) },
-                        onClearSuggestions = { graph.suggest.clear() },
-                        )
-                    }
-
-                    Tab.LOG -> {
-                        val hits by graph.hits.hits.collectAsStateWithLifecycle()
-                        LogScreen(
-                        hits = hits,
-                        onClear = { graph.hits.clear() },
-                        onExport = { copyHits(context, hits) },
-                        )
-                    }
-
-                    Tab.SETTINGS -> {
-                        val learn by graph.learn.state.collectAsStateWithLifecycle()
-                        SettingsScreen(
-                        settings = settings,
-                        versionName = versionName,
-                        learnEnabled = learn.config.learnEnabled,
-                        diagEnabled = learn.config.diag,
-                        onEdit = { block: (Settings) -> Settings -> graph.settings.edit(block) },
-                        onSetLearnEnabled = { graph.learn.setLearnEnabled(it) },
-                        onSetDiag = { on ->
-                            graph.learn.setDiag(on)
-                            if (!on) graph.stats.reset()
-                        },
-                        onClearHistory = { graph.hits.clear() },
-                        onOpenAccessibility = { openAccessibility(context) },
-                        onOpenDebug = { showDebug = true },
+                    else -> when (Tab.entries[tab]) {
+                        Tab.HOME -> HomeRoute(onOpenLearn = { showLearn = true })
+                        Tab.RULES -> RulesRoute(tab = rulesTab, onTabChange = { rulesTab = it })
+                        Tab.LOG -> LogRoute()
+                        Tab.SETTINGS -> SettingsRoute(
+                            versionName = versionName,
+                            onOpenDebug = { showDebug = true },
                         )
                     }
                 }
@@ -295,6 +156,160 @@ fun AppRoot(versionName: String) {
             )
         }
     }
+}
+
+/*
+ * 每个页面拆成独立的 @Composable 入口再收集自己的状态。
+ * 之前所有状态都在 AppRoot 里读：设置改一下、记一条命中、诊断跳一个数，
+ * 都会让 AppRoot 整体重组，连底部的液态玻璃导航栏也跟着重画。
+ * 拆开之后，状态变化只影响真正用它的那一页。
+ */
+@Composable
+private fun HomeRoute(onOpenLearn: () -> Unit) {
+    val context = LocalContext.current
+    val graph = remember { context.graph }
+    val settings by graph.settings.state.collectAsStateWithLifecycle()
+    val connected by graph.settings.connected.collectAsStateWithLifecycle()
+    val aliveAt = graph.settings.aliveAt.collectAsStateWithLifecycle()
+    val hits by graph.hits.hits.collectAsStateWithLifecycle()
+    val stats = graph.stats.state.collectAsStateWithLifecycle()
+    val learn by graph.learn.state.collectAsStateWithLifecycle()
+    HomeScreen(
+        settings = settings,
+        connected = connected,
+        aliveAt = aliveAt,
+        hits = hits,
+        stats = stats,
+        learn = learn,
+        onEnabledChange = { on -> graph.settings.edit { it.copy(enabled = on) } },
+        onOpenAccessibility = { openAccessibility(context) },
+        onOpenLearn = onOpenLearn,
+    )
+}
+
+@Composable
+private fun RulesRoute(tab: Int, onTabChange: (Int) -> Unit) {
+    val context = LocalContext.current
+    val graph = remember { context.graph }
+    val settings by graph.settings.state.collectAsStateWithLifecycle()
+    val userRules by graph.rules.userRules.collectAsStateWithLifecycle()
+    val suggestions by graph.suggest.items.collectAsStateWithLifecycle()
+    RulesScreen(
+        settings = settings,
+        userRules = userRules,
+        importedCount = graph.rules.importedRules.size,
+        denyList = settings.denyPackages.split(',').map { it.trim() }.filter { it.isNotEmpty() },
+        suggestions = suggestions,
+        tab = tab,
+        onTabChange = onTabChange,
+        onTogglePack = { pack, on ->
+            graph.settings.edit {
+                when (pack) {
+                    RulePack.GENERAL -> it.copy(packGeneral = on)
+                    RulePack.VIDEO -> it.copy(packVideo = on)
+                    RulePack.IMPORTED -> it.copy(packImported = on)
+                    RulePack.USER -> it
+                }
+            }
+        },
+        onAddUserRule = {
+            promptAddRule(context) { pkg, text ->
+                graph.rules.addUser(pkg, text)
+            }
+        },
+        onRemoveUserRule = { graph.rules.removeUser(it) },
+        onAddDeny = {
+            promptText(context, "永不跳过", "包名，例如 com.coolapk.market") { pkg ->
+                val cur = graph.settings.state.value.denyPackages.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                if (pkg.isNotBlank() && pkg !in cur) {
+                    graph.settings.edit { it.copy(denyPackages = (cur + pkg).joinToString(",")) }
+                }
+            }
+        },
+        onRemoveDeny = { pkg ->
+            val cur = graph.settings.state.value.denyPackages.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            graph.settings.edit { it.copy(denyPackages = cur.filterNot { it == pkg }.joinToString(",")) }
+        },
+        onAddSuggestion = { s ->
+            graph.rules.addUser(s.pkg, s.label)
+            graph.suggest.ignore(s.pkg, s.label)
+        },
+        onIgnoreSuggestion = { s -> graph.suggest.ignore(s.pkg, s.label) },
+        onClearSuggestions = { graph.suggest.clear() },
+    )
+}
+
+@Composable
+private fun LogRoute() {
+    val context = LocalContext.current
+    val graph = remember { context.graph }
+    val hits by graph.hits.hits.collectAsStateWithLifecycle()
+    LogScreen(
+        hits = hits,
+        onClear = { graph.hits.clear() },
+        onExport = { copyHits(context, hits) },
+    )
+}
+
+@Composable
+private fun SettingsRoute(versionName: String, onOpenDebug: () -> Unit) {
+    val context = LocalContext.current
+    val graph = remember { context.graph }
+    val settings by graph.settings.state.collectAsStateWithLifecycle()
+    val learn by graph.learn.state.collectAsStateWithLifecycle()
+    SettingsScreen(
+        settings = settings,
+        versionName = versionName,
+        learnEnabled = learn.config.learnEnabled,
+        diagEnabled = learn.config.diag,
+        onEdit = { block: (Settings) -> Settings -> graph.settings.edit(block) },
+        onSetLearnEnabled = { graph.learn.setLearnEnabled(it) },
+        onSetDiag = { on ->
+            graph.learn.setDiag(on)
+            if (!on) graph.stats.reset()
+        },
+        onClearHistory = { graph.hits.clear() },
+        onOpenAccessibility = { openAccessibility(context) },
+        onOpenDebug = onOpenDebug,
+    )
+}
+
+@Composable
+private fun DebugRoute(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val graph = remember { context.graph }
+    val settings by graph.settings.state.collectAsStateWithLifecycle()
+    val lines by graph.debug.lines.collectAsStateWithLifecycle()
+    DebugScreen(
+        lines = lines,
+        debugOn = settings.debugLog,
+        onCopy = { copyDebug(context, graph.debug.exportText()) },
+        onClear = { graph.debug.clear() },
+        onClose = onClose,
+    )
+}
+
+@Composable
+private fun LearnRoute(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val graph = remember { context.graph }
+    val learn by graph.learn.state.collectAsStateWithLifecycle()
+    LearnCenterScreen(
+        state = learn,
+        onBack = onBack,
+        onLearnNow = { graph.learn.learnNow() },
+        onConfirm = { graph.learn.confirm(it) },
+        onIgnore = { graph.learn.ignore(it) },
+        onRemoveLearned = { graph.learn.removeLearned(it) },
+        onSetProbe = { graph.learn.setProbe(it) },
+        onSetAutoImport = { graph.learn.setAutoImport(it) },
+        onSetLearnEnabled = { graph.learn.setLearnEnabled(it) },
+        onSetDiag = { on ->
+            graph.learn.setDiag(on)
+            if (!on) graph.stats.reset()
+        },
+        onRefresh = { graph.learn.refresh() },
+    )
 }
 
 private fun copyHits(context: Context, hits: List<com.wumisc.skipper.data.SkipHit>) {

@@ -6,10 +6,10 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalView
 import com.wumisc.skipper.graph
 import com.wumisc.skipper.ui.theme.SkipperTheme
@@ -21,7 +21,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val settings = graph.settings
         setContent {
-            val state by settings.state.collectAsState()
+            val state by settings.state.collectAsStateWithLifecycle()
             val dark = when (state.themeMode) {
                 1 -> false
                 2 -> true
@@ -48,6 +48,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private val versionName: String by lazy {
-        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0.4.2-m17"
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0.4.4-m20"
     }
 }

@@ -139,7 +139,12 @@
   }
 
   /* ---------------- 提示 / 错误条 ---------------- */
+  var lastToast = { msg: '', at: 0 };
   function toast(msg, isErr) {
+    var now = Date.now();
+    // 同一条提示在 600ms 内只弹一次：快速连点开关时不会堆一屏 toast。
+    if (msg === lastToast.msg && now - lastToast.at < 600) return;
+    lastToast = { msg: msg, at: now };
     var el = document.createElement('div');
     el.className = 'toast' + (isErr ? ' err' : '');
     el.textContent = msg;
@@ -149,9 +154,7 @@
       el.classList.remove('show');
       setTimeout(function () { el.remove(); }, 250);
     }, 1900);
-    if (window.ksu && typeof ksu.toast === 'function') {
-      try { ksu.toast(String(msg)); } catch (e) { /* ignore */ }
-    }
+    // 不再同时调 ksu.toast：原生 toast 和页内 toast 会叠成两层，看起来像“点了两次”。
   }
 
   function showError(title, detail) {
@@ -224,6 +227,124 @@
     moduleVersion: '', moduleTotal: 0, moduleNew: 0, moduleAt: 0, moduleMounted: false,
     moduleAutoApply: false, link: 0, refreshing: false, lastRefreshAt: 0, logText: ''
   };
+
+  var tagsCache = {};
+  var learnCache = '';
+
+  /* ---------------- 开关控制器：点击即变色 + 串行收敛 ----------------
+     旧实现用全局 busy 丢弃点击：桥接一次要几百毫秒到两秒，这期间再点开关完全没反应，
+     视觉还可能被定时刷新的旧状态顶回去。现在每个开关各存一份「用户意图 want /
+     设备确认 have」：点击立刻翻转视觉，命令串行下发，连点只发最终态；
+     状态刷新只在没有待确认意图时才回写，所以开关不会回弹。 */
+  var switches = {};
+
+  function createSwitch(cfg) {
+    var sending = false;
+    var want = null;
+    var have = null;
+
+    function el() { return $(cfg.id); }
+
+    function setPending(on) {
+      var e = el();
+      if (e && e.classList) e.classList.toggle('pending', !!on);
+    }
+
+    function set(v) {
+      cfg.write(v);
+      render();
+    }
+
+    function pump() {
+      if (sending) return;
+      if (want === null) { setPending(false); return; }
+      if (have !== null && want === have) { want = null; setPending(false); return; }
+      var target = want;
+      sending = true;
+      setPending(true);
+      cfg.send(target).then(function (out) {
+        sending = false;
+        if (/^OK(?:\s|$)/.test(String(out || '').trim())) {
+          have = target;
+          var settled = want === target;
+          if (settled) { want = null; setPending(false); }
+          if (cfg.after) cfg.after(settled);
+          if (!settled) pump();
+        } else {
+          var back = have === null ? !target : have;
+          want = null;
+          set(back);
+          setPending(false);
+          toast(String(out || '').trim() || '操作失败', true);
+        }
+      }, function (e) {
+        sending = false;
+        var back = have === null ? !target : have;
+        want = null;
+        set(back);
+        setPending(false);
+        toast(e && e.message ? e.message : '操作失败', true);
+      });
+    }
+
+    return {
+      id: cfg.id,
+      tap: function () {
+        if (cfg.blocked && cfg.blocked()) {
+          toast(cfg.blockedMsg || '当前不可操作', true);
+          return;
+        }
+        var next = !cfg.read();
+        set(next);
+        want = next;
+        setPending(true);
+        pump();
+      },
+      /** 状态刷新用：只在没有待确认意图时采纳设备值，不触发 render（由 applyStatus 统一收尾）。 */
+      sync: function (v) {
+        if (sending || want !== null) return;
+        have = v;
+        cfg.write(v);
+      },
+      busy: function () { return sending || (want !== null && want !== have); },
+      sending: function () { return sending; }
+    };
+  }
+
+  function initSwitches() {
+    switches.master = createSwitch({
+      id: 'toggle',
+      read: function () { return state.on; },
+      write: function (v) { state.on = v; if (!v) state.mounted = false; },
+      send: function (on) { return exec(CMD + (on ? ' on' : ' off')); },
+      after: function (settled) {
+        if (settled) toast(state.on ? '拦截已开启' : '拦截已暂停');
+        refreshStatus(true);
+      }
+    });
+    switches.boost = createSwitch({
+      id: 'boostToggle',
+      read: function () { return state.boostOn; },
+      write: function (v) { state.boostOn = v; },
+      send: function (on) { return exec(CMD + (on ? ' boost-on' : ' boost-off')); },
+      blocked: function () { return !state.on; },
+      blockedMsg: '总开关已关闭，请先打开总开关',
+      after: function (settled) {
+        if (settled) toast(state.boostOn ? '强力模式已开启' : '强力模式已关闭');
+        refreshStatus(true);
+      }
+    });
+    switches.learn = createSwitch({
+      id: 'learnMasterToggle',
+      read: function () { return state.learnEnabled; },
+      write: function (v) { state.learnEnabled = v; },
+      send: function (on) { return exec(CMD + (on ? ' learn-master-on' : ' learn-master-off')); },
+      after: function (settled) {
+        if (settled) toast(state.learnEnabled ? '姚广孝学习总开关已开' : '姚广孝学习总开关已关');
+        refreshStatus(true);
+      }
+    });
+  }
 
   function render() {
     var sw = $('toggle');
@@ -318,15 +439,19 @@
       return false;
     }
     state.link = data.link || 0;
-    state.on = data.state === 'on';
-    state.mounted = data.mounted === 'yes';
-    state.boostOn = data.boostOn !== 0;
+    var parsedOn = data.state === 'on';
+    var parsedBoost = data.boostOn !== 0;
+    var parsedLearn = data.learnEnabled !== 0 && data.learnEnabled !== false;
+    // 开关状态由控制器裁决：有待确认的点击时，不让定时刷新把视觉顶回旧值。
+    if (switches.master) switches.master.sync(parsedOn); else state.on = parsedOn;
+    if (!switches.master || !switches.master.busy()) state.mounted = data.mounted === 'yes';
+    if (switches.boost) switches.boost.sync(parsedBoost); else state.boostOn = parsedBoost;
+    if (switches.learn) switches.learn.sync(parsedLearn); else state.learnEnabled = parsedLearn;
     state.base = data.base || 0;
     state.boost = data.boost || 0;
     state.learned = data.learned || 0;
     state.cand = data.cand || 0;
     state.learnAuto = data.learnAuto === 1;
-    state.learnEnabled = data.learnEnabled !== 0 && data.learnEnabled !== false;
     state.diag = data.diag !== 0 && data.diag !== false;
     state.probe = data.probe !== 0;
     state.deep = data.deep !== 0;
@@ -361,6 +486,10 @@
   function renderTags(boxId, text, delKind) {
     var box = $(boxId);
     if (!box) return;
+    // 内容没变就不重建 DOM：避免定时刷新把列表滚动位置打断、整片闪一下。
+    var cacheKey = delKind + '\u0000' + String(text || '');
+    if (tagsCache[boxId] === cacheKey) return;
+    tagsCache[boxId] = cacheKey;
     var lines = String(text || '').split('\n').filter(function (l) {
       var s = l.trim();
       return s && s.charAt(0) !== '#';
@@ -395,7 +524,10 @@
   function renderLearn(text) {
     var box = $('learnList');
     if (!box) return;
-    var lines = String(text || '').split('\n').filter(function (l) { return l.trim() && l.trim().charAt(0) !== '#'; });
+    var raw = String(text || '');
+    if (learnCache === raw) return;
+    learnCache = raw;
+    var lines = raw.split('\n').filter(function (l) { return l.trim() && l.trim().charAt(0) !== '#'; });
     box.innerHTML = '';
     if (!lines.length) {
       box.innerHTML = '<p class="empty">暂无候选。多开几个 App 就会攒出来。</p>';
@@ -483,6 +615,22 @@
     });
   }
 
+  /** 自动刷新只读一条 ui-status（一次 shell），不再每轮都跑 list/white/learn-cand 四条。 */
+  function refreshStatus(silent) {
+    if (state.refreshing) return Promise.resolve(false);
+    state.refreshing = true;
+    return exec(CMD + ' ui-status').then(function (out) {
+      state.refreshing = false;
+      var okk = applyStatus(out);
+      if (!okk) throw new Error('状态解析失败');
+      return true;
+    }, function (e) {
+      state.refreshing = false;
+      if (!silent) toast(e && e.message ? e.message : '刷新失败', true);
+      throw e;
+    });
+  }
+
   function guard(fn) {
     return function () {
       if (busy) return;
@@ -499,27 +647,8 @@
   /* ---------------- 启动：先探桥接，再定路径 ---------------- */
   function bindLearnControls() {
     var lm = $('learnMasterToggle');
-    if (lm) lm.addEventListener('click', guard(function () {
-      var wasOn = state.learnEnabled;
-      // 点击即切换视觉，桥接再慢也不会出现“已经提示关了、还是金色”的空窗。
-      state.learnEnabled = !wasOn;
-      render();
-      return exec(CMD + (wasOn ? ' learn-master-off' : ' learn-master-on')).then(function (out) {
-        var okk = /^OK(?:\s|$)/.test(String(out || '').trim());
-        if (!okk) {
-          state.learnEnabled = wasOn;
-          render();
-          toast(String(out || '').trim() || '操作失败', true);
-        } else {
-          toast(wasOn ? '姚广孝学习总开关已关' : '姚广孝学习总开关已开');
-        }
-        return refreshAll();
-      }, function (e) {
-        state.learnEnabled = wasOn;
-        render();
-        throw e;
-      });
-    }));
+    // 不进 guard：开关自己串行收敛，桥接慢的时候连点也不会被丢弃。
+    if (lm) lm.addEventListener('click', function () { switches.learn.tap(); });
 
     var now = $('learnNowBtn');
     if (now) now.addEventListener('click', guard(function () {
@@ -675,58 +804,14 @@
 
   /* ---------------- 事件绑定 ---------------- */
   function bindUI() {
+    initSwitches();
     bindLearnControls();
 
     var t = $('toggle');
-    if (t) t.addEventListener('click', guard(function () {
-      var next = !state.on;
-      var prevOn = state.on;
-      var prevMounted = state.mounted;
-      state.on = next;
-      state.mounted = false;
-      render();
-      return exec(CMD + (next ? ' on' : ' off')).then(function (out) {
-        var okk = /^OK(?:\s|$)/.test(String(out || '').trim());
-        if (!okk) {
-          state.on = prevOn;
-          state.mounted = prevMounted;
-          render();
-          toast(String(out || '').trim() || '操作失败', true);
-        } else {
-          toast(next ? '拦截已开启' : '拦截已暂停');
-        }
-        return refreshAll();
-      }, function (e) {
-        state.on = prevOn;
-        state.mounted = prevMounted;
-        render();
-        throw e;
-      });
-    }));
+    if (t) t.addEventListener('click', function () { switches.master.tap(); });
 
     var bt = $('boostToggle');
-    if (bt) bt.addEventListener('click', guard(function () {
-      if (!state.on) { toast('总开关已关闭，请先打开总开关', true); return; }
-      var next = !state.boostOn;
-      var prev = state.boostOn;
-      state.boostOn = next;
-      render();
-      return exec(CMD + (next ? ' boost-on' : ' boost-off')).then(function (out) {
-        var okk = /^OK(?:\s|$)/.test(String(out || '').trim());
-        if (!okk) {
-          state.boostOn = prev;
-          render();
-          toast(String(out || '').trim() || '操作失败', true);
-        } else {
-          toast(next ? '强力模式已开启' : '强力模式已关闭');
-        }
-        return refreshAll();
-      }, function (e) {
-        state.boostOn = prev;
-        render();
-        throw e;
-      });
-    }));
+    if (bt) bt.addEventListener('click', function () { switches.boost.tap(); });
 
     var add = $('addBtn');
     if (add) add.addEventListener('click', guard(function () {
@@ -806,8 +891,9 @@
     if (autoTimer) return;
     autoTimer = setInterval(function () {
       if (document.hidden || busy || state.refreshing || !state.loaded) return;
-      refreshAll(true)['catch'](function () { /* 自动刷新失败不打扰操作 */ });
-    }, 5000);
+      // 只刷状态：列表由操作后主动刷新，避免每 6 秒重跑四条命令 + 重建 DOM。
+      refreshStatus(true)['catch'](function () { /* 自动刷新失败不打扰操作 */ });
+    }, 6000);
   }
 
   if (document.readyState === 'loading') {

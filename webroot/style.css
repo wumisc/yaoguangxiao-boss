@@ -103,7 +103,8 @@ body {
   inset: 0;
   pointer-events: none;
   background: var(--aurora);
-  filter: blur(2px);
+  /* 大面积的 filter: blur() 会让整页合成层每帧重算，低端机上滚动直接掉帧；
+     光晕本身就是渐变，不需要再叠一层模糊。 */
   transition: background .25s;
 }
 
@@ -171,8 +172,8 @@ h1 span {
   border-radius: 18px;
   border: 1px solid var(--line);
   background: linear-gradient(160deg, var(--glass-top), var(--glass-bottom));
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   box-shadow: var(--glass-shadow), var(--glass-inset);
   transition: background .25s, border-color .25s, box-shadow .25s;
 }
@@ -201,8 +202,12 @@ h3 { margin: 0 0 3px; font-size: 13px; font-weight: 600; letter-spacing: .1px; }
   background: var(--switch-bg);
   padding: 3px;
   cursor: pointer;
-  transition: background .25s, border-color .25s;
   position: relative;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+  /* 渐变背景不可插值，过渡它等于硬跳；只过渡能走合成器的属性。 */
+  transition: border-color .18s ease, transform .12s ease, box-shadow .18s ease;
 }
 .switch .knob {
   display: block;
@@ -210,7 +215,7 @@ h3 { margin: 0 0 3px; font-size: 13px; font-weight: 600; letter-spacing: .1px; }
   border-radius: 50%;
   background: var(--knob);
   box-shadow: 0 2px 6px rgba(0, 0, 0, .35);
-  transition: transform .26s cubic-bezier(.3, .9, .3, 1.2), background .25s;
+  transition: transform .18s cubic-bezier(.2, .9, .25, 1), background .18s ease, opacity .18s ease;
 }
 .switch::before {
   content: "关";
@@ -227,6 +232,13 @@ h3 { margin: 0 0 3px; font-size: 13px; font-weight: 600; letter-spacing: .1px; }
 .switch.on { background: linear-gradient(135deg, rgba(217, 181, 107, .85), rgba(169, 124, 52, .9)); border-color: rgba(240, 215, 155, .6); }
 .switch.on::before { content: "开"; left: 10px; right: auto; color: #2b1c06; }
 .switch.on .knob { transform: translateX(26px); background: var(--knob-on); }
+/* 命令在途：只做很轻的呼吸提示，不改变开关位置，避免“看着像没点上” */
+.switch.pending .knob { animation: knobPulse .9s ease-in-out infinite; }
+.switch:active { transform: scale(.96); }
+@keyframes knobPulse {
+  0%, 100% { opacity: .68; }
+  50% { opacity: 1; }
+}
 
 /* ---------- 数据 ---------- */
 .stats {
@@ -365,7 +377,7 @@ textarea.log { white-space: pre-wrap; }
   color: #12100a;
   background: linear-gradient(135deg, #f0d79b, #c9974a);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
-  transition: opacity .2s, transform .2s;
+  transition: opacity .18s ease, transform .18s ease;
   pointer-events: none;
   max-width: 86vw;
   text-align: center;
@@ -392,3 +404,12 @@ h2 .count { font-size: 11px; color: var(--text-dim); font-weight: 400; }
 }
 .eb-actions { display: flex; gap: 8px; }
 .eb-actions .btn { flex: 1; }
+
+/* 系统开了“减少动态效果”时，全部过渡/动画停掉，只保留状态变化 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

@@ -19,7 +19,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +51,9 @@ import com.wumisc.skipper.ui.theme.Gold
 import com.wumisc.skipper.ui.theme.Safe
 import com.wumisc.skipper.util.formatClock
 import com.wumisc.skipper.util.friendlyName
+import com.wumisc.skipper.util.isThisWeek
+import com.wumisc.skipper.util.isToday
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -54,17 +62,19 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun HomeScreen(
     settings: Settings,
     connected: Boolean,
-    alive: Boolean,
-    todayCount: Int,
-    weekCount: Int,
-    totalCount: Int,
-    latest: SkipHit?,
-    stats: RuntimeStats,
+    aliveAt: State<Long>,
+    hits: List<SkipHit>,
+    stats: State<RuntimeStats>,
     learn: LearnUiState,
     onEnabledChange: (Boolean) -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenLearn: () -> Unit,
 ) {
+    // 记录列表没变就不重算这三项；HitStore 上限 300 条，但没必要每次重组都全表扫。
+    val todayCount = remember(hits) { hits.count { isToday(it.at) } }
+    val weekCount = remember(hits) { hits.count { isThisWeek(it.at) } }
+    val totalCount = hits.size
+    val latest = hits.firstOrNull()
     Column(
         Modifier
             .fillMaxSize()
@@ -72,7 +82,7 @@ fun HomeScreen(
             .padding(horizontal = 18.dp),
     ) {
         Spacer(Modifier.height(18.dp))
-        Header(connected = connected, alive = alive)
+        Header(connected = connected, aliveAt = aliveAt)
 
         Spacer(Modifier.height(18.dp))
         SkipperCard {
@@ -103,7 +113,7 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(12.dp))
-        DiagnosticsCard(stats, enabled = learn.config.diag)
+        DiagnosticsCard(stats = stats, enabled = learn.config.diag)
 
         Spacer(Modifier.height(12.dp))
         SkipperCard(onClick = onOpenLearn) {
@@ -187,7 +197,9 @@ fun HomeScreen(
 }
 
 @Composable
-private fun DiagnosticsCard(stats: RuntimeStats, enabled: Boolean) {
+private fun DiagnosticsCard(stats: State<RuntimeStats>, enabled: Boolean) {
+    // 诊断数据每秒变一次，只让这张卡重组，不带着整个首页和进度环一起重画。
+    val s = stats.value
     SkipperCard {
         CardTitle("姚广孝诊断")
         Spacer(Modifier.height(8.dp))
@@ -202,12 +214,12 @@ private fun DiagnosticsCard(stats: RuntimeStats, enabled: Boolean) {
             return@SkipperCard
         }
         Text(
-            "事件 ${stats.events} · 状态 ${stats.stateEvents} · 内容 ${stats.contentEvents}",
+            "事件 ${s.events} · 状态 ${s.stateEvents} · 内容 ${s.contentEvents}",
             style = MiuixTheme.textStyles.footnote1,
             color = onSurfaceColor(),
         )
         Spacer(Modifier.height(4.dp))
-        if (stats.events == 0L) {
+        if (s.events == 0L) {
             Text(
                 "还没有收到无障碍事件。先确认服务已开启，再触发一次开屏。",
                 style = MiuixTheme.textStyles.footnote2,
@@ -215,28 +227,28 @@ private fun DiagnosticsCard(stats: RuntimeStats, enabled: Boolean) {
             )
         } else {
             Text(
-                "最后：${stats.lastPkg.ifBlank { "—" }}",
+                "最后：${s.lastPkg.ifBlank { "—" }}",
                 style = MiuixTheme.textStyles.footnote2,
                 color = secondaryTextColor(),
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                "节点 ${stats.lastNodes} · ${stats.lastReason}",
+                "节点 ${s.lastNodes} · ${s.lastReason}",
                 style = MiuixTheme.textStyles.footnote2,
                 color = secondaryTextColor(),
             )
-            if (stats.lastScore > 0f || stats.lastRule.isNotBlank()) {
+            if (s.lastScore > 0f || s.lastRule.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "分数 ${"%.2f".format(stats.lastScore)} · 规则 ${stats.lastRule.ifBlank { "—" }}",
+                    "分数 ${"%.2f".format(s.lastScore)} · 规则 ${s.lastRule.ifBlank { "—" }}",
                     style = MiuixTheme.textStyles.footnote2,
                     color = secondaryTextColor(),
                 )
             }
-            if (stats.rootNull > 0 || stats.throttled > 0) {
+            if (s.rootNull > 0 || s.throttled > 0) {
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "根节点为空 ${stats.rootNull} 次 · 节流 ${stats.throttled} 次",
+                    "根节点为空 ${s.rootNull} 次 · 节流 ${s.throttled} 次",
                     style = MiuixTheme.textStyles.footnote2,
                     color = secondaryTextColor(),
                 )
@@ -246,7 +258,16 @@ private fun DiagnosticsCard(stats: RuntimeStats, enabled: Boolean) {
 }
 
 @Composable
-private fun Header(connected: Boolean, alive: Boolean) {
+private fun Header(connected: Boolean, aliveAt: State<Long>) {
+    // 5 秒时钟只驱动这一个标题行；alive 真正翻转时才改状态，首页其余部分不跟着重组。
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val alive = now - aliveAt.value < 25_000
     val color = when {
         !connected -> com.wumisc.skipper.ui.theme.Danger
         !alive -> Gold

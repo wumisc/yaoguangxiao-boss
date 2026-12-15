@@ -1,6 +1,6 @@
 id=yaoguangxiao_boss
 name=姚广孝 BOSS
-version=v1.9.4
-versionCode=10097
+version=v1.9.5
+versionCode=10098
 author=DoubaoWork
-description=去广告·跳广告，hosts 规则共 21901 条（精选 251 + 增强 21650）。v1.9.4 修复跳广告服务打断输入的问题：输入法弹出或输入框聚焦时整窗暂停，不再把键盘顶回去（闲鱼改地址点输入框键盘自动收回）。内置 APK 0.4.3-m19。KSU 4.2.0。仅供学习参考。
+description=去广告·跳广告，hosts 规则共 21901 条（精选 251 + 增强 21650）。v1.9.5 优化操作跟手与滚动流畅：WebUI 开关点击即变、桥接慢时连点不丢，自动刷新只读一条状态且内容没变不重建列表；APK 首页时钟/诊断拆开重组，记录页改按需加载。内置 APK 0.4.4-m20。KSU 4.2.0。仅供学习参考。

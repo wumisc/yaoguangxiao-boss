@@ -38,22 +38,26 @@ class SettingsStore(private val prefs: SharedPreferences) {
     private var lastAlivePersist = 0L
 
     fun edit(block: (Settings) -> Settings) {
-        val next = block(_state.value)
+        val prev = _state.value
+        val next = block(prev)
+        // 值没变就什么都不做：避免重复点同一个开关时白写一遍 SharedPreferences、白重组一次。
+        if (next == prev) return
         _state.value = next
-        prefs.edit()
-            .putBoolean(KEY_ENABLED, next.enabled)
-            .putLong(KEY_WINDOW, next.windowMillis)
-            .putLong(KEY_COOLDOWN, next.cooldownMillis)
-            .putInt(KEY_MAX, next.maxPerWindow)
-            .putBoolean(KEY_VIBRATE, next.vibrateOnSkip)
-            .putInt(KEY_THEME, next.themeMode)
-            .putBoolean(KEY_PACK_GENERAL, next.packGeneral)
-            .putBoolean(KEY_PACK_VIDEO, next.packVideo)
-            .putBoolean(KEY_PACK_IMPORTED, next.packImported)
-            .putBoolean(KEY_HISTORY, next.keepHistory)
-            .putBoolean(KEY_DEBUG, next.debugLog)
-            .putString(KEY_DENY, next.denyPackages)
-            .apply()
+        // 只写变化项：以前每次点开关都把 12 个 key 全写一遍，慢盘上会拖住主线程。
+        val e = prefs.edit()
+        if (next.enabled != prev.enabled) e.putBoolean(KEY_ENABLED, next.enabled)
+        if (next.windowMillis != prev.windowMillis) e.putLong(KEY_WINDOW, next.windowMillis)
+        if (next.cooldownMillis != prev.cooldownMillis) e.putLong(KEY_COOLDOWN, next.cooldownMillis)
+        if (next.maxPerWindow != prev.maxPerWindow) e.putInt(KEY_MAX, next.maxPerWindow)
+        if (next.vibrateOnSkip != prev.vibrateOnSkip) e.putBoolean(KEY_VIBRATE, next.vibrateOnSkip)
+        if (next.themeMode != prev.themeMode) e.putInt(KEY_THEME, next.themeMode)
+        if (next.packGeneral != prev.packGeneral) e.putBoolean(KEY_PACK_GENERAL, next.packGeneral)
+        if (next.packVideo != prev.packVideo) e.putBoolean(KEY_PACK_VIDEO, next.packVideo)
+        if (next.packImported != prev.packImported) e.putBoolean(KEY_PACK_IMPORTED, next.packImported)
+        if (next.keepHistory != prev.keepHistory) e.putBoolean(KEY_HISTORY, next.keepHistory)
+        if (next.debugLog != prev.debugLog) e.putBoolean(KEY_DEBUG, next.debugLog)
+        if (next.denyPackages != prev.denyPackages) e.putString(KEY_DENY, next.denyPackages)
+        e.apply()
     }
 
     fun markAlive(now: Long) {

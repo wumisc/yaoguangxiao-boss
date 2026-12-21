@@ -239,19 +239,33 @@ count_rules() {
   echo "$n"
 }
 
+# 单进程 awk 替代 grep|tr|sed|sed|grep|sort|wc 七段管道（ui-status 每次轮询都要算 5 份列表）。
 count_valid() {
   [ -f "$1" ] || { echo 0; return; }
-  grep -v -E '^[[:space:]]*$|^[[:space:]]*#' "$1" 2>/dev/null \
-    | tr 'A-Z' 'a-z' \
-    | sed -e 's|^https\?://||' -e 's|/.*||' -e 's|^[[:space:]]*||' -e 's|[[:space:]]*$||' \
-    | grep -E '^[a-z0-9*._-]+$' | sort -u | wc -l | tr -d ' '
+  awk '
+    /^[[:space:]]*$/ || /^[[:space:]]*#/ { next }
+    {
+      d = tolower($0)
+      sub(/^https?:\/\//, "", d)
+      sub(/\/.*/, "", d)
+      sub(/^[[:space:]]+/, "", d)
+      sub(/[[:space:]]+$/, "", d)
+      if (d ~ /^[a-z0-9*._-]+$/) seen[d] = 1
+    }
+    END { n = 0; for (k in seen) n++; print n }
+  ' "$1" 2>/dev/null
 }
 
 # 计数缓存：build 时算一次，WebUI/守护循环读文件，避免每 3 秒对 15k 行做 4 次 sort。
+# 纯 shell 内建逐行读，零 fork。
 count_get() {
   [ -f "$COUNTS_FILE" ] || return 1
-  v=$(sed -n "s/^$1=//p" "$COUNTS_FILE" 2>/dev/null | head -1 | tr -dc '0-9')
-  [ -n "$v" ] && printf '%s\n' "$v"
+  _cg_v=""
+  while IFS='=' read -r _cg_k _cg_x; do
+    if [ "$_cg_k" = "$1" ]; then _cg_v=$_cg_x; break; fi
+  done < "$COUNTS_FILE"
+  case "$_cg_v" in ''|*[!0-9]*) return 1 ;; esac
+  printf '%s\n' "$_cg_v"
 }
 
 write_counts() {
@@ -268,12 +282,12 @@ write_counts() {
   return 0
 }
 
-# 学习结果候选：优先 App 新格式，兼容旧的 state/learn.cand。
+# 学习结果候选：优先 App 新格式，兼容旧的 state/learn.cand。单 awk 取第一列去重计数。
 count_cand() {
   if [ -f "$APP_CAND" ]; then
-    cut -f1 "$APP_CAND" 2>/dev/null | grep -v '^#' | sort -u | wc -l | tr -d ' '
+    awk -F'\t' '!/^#/ { seen[$1] = 1 } END { n = 0; for (k in seen) n++; print n }' "$APP_CAND" 2>/dev/null
   elif [ -f "$MODDIR/state/learn.cand" ]; then
-    cut -f1 "$MODDIR/state/learn.cand" 2>/dev/null | sort -u | wc -l | tr -d ' '
+    awk -F'\t' '{ seen[$1] = 1 } END { n = 0; for (k in seen) n++; print n }' "$MODDIR/state/learn.cand" 2>/dev/null
   else
     echo 0
   fi
@@ -281,9 +295,9 @@ count_cand() {
 
 count_queue() {
   if [ -f "$APP_LEARN_DIR/queue.tsv" ]; then
-    grep -vc -E '^[[:space:]]*$|^[[:space:]]*#' "$APP_LEARN_DIR/queue.tsv" 2>/dev/null || echo 0
+    awk '/^[[:space:]]*$/ || /^[[:space:]]*#/ { next } { n++ } END { print n + 0 }' "$APP_LEARN_DIR/queue.tsv" 2>/dev/null
   elif [ -f "$MODDIR/state/learn.queue" ]; then
-    grep -vc -E '^[[:space:]]*$|^[[:space:]]*#' "$MODDIR/state/learn.queue" 2>/dev/null || echo 0
+    awk '/^[[:space:]]*$/ || /^[[:space:]]*#/ { next } { n++ } END { print n + 0 }' "$MODDIR/state/learn.queue" 2>/dev/null
   else
     echo 0
   fi
@@ -362,7 +376,8 @@ do_ui_status() {
   cand=$(count_cand)
   auto=$( [ -f "$MODDIR/state/learn_auto" ] && echo 1 || echo 0 )
   learnenabled=$(learn_enabled && echo 1 || echo 0)
-  diag=$(config_bool diag true | sed 's/true/1/;s/false/0/')
+  diag=$(config_bool diag true)
+  [ "$diag" = false ] && diag=0 || diag=1
   probe=$(probe_on && echo 1 || echo 0)
   deep=$(deep_on && echo 1 || echo 0)
   imp=$(import_on && echo 1 || echo 0)
@@ -390,14 +405,46 @@ do_ui_status() {
   reqpending=0
   [ -f "$APP_REQUEST" ] && reqpending=1
 
-  modver=$(sed -n 's/.*"moduleVersion":"\([^"]*\)".*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
-  modtotal=$(sed -n 's/.*"totalLearned":\([0-9]*\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
-  modnew=$(sed -n 's/.*"newCount":\([0-9]*\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
-  modat=$(sed -n 's/.*"lastImportAt":\([0-9]*\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
-  modatt=$(sed -n 's/.*"lastAttemptAt":\([0-9]*\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
-  modmounted=$(sed -n 's/.*"mounted":\(true\|false\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
-  modok=$(sed -n 's/.*"ok":\(true\|false\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
-  modauto=$(sed -n 's/.*"autoApply":\(true\|false\).*/\1/p' "$APP_MODULE_STATUS" 2>/dev/null | head -1)
+  # module_status.json 的 8 个字段一次 awk 全取（原来 8 次 sed+head 各起两个进程）。
+  # 输出只含 [A-Za-z0-9._-]/数字/true/false，eval 赋值安全。
+  modver=""; modtotal=""; modnew=""; modat=""; modatt=""; modmounted=""; modok=""; modauto=""
+  if [ -s "$APP_MODULE_STATUS" ]; then
+    eval "$(awk '
+      function jstr(line, key,   i, r) {
+        i = index(line, "\"" key "\":")
+        if (!i) return ""
+        r = substr(line, i + length(key) + 3)
+        sub(/^[ \t]*"/, "", r)
+        sub(/".*/, "", r)
+        gsub(/[^A-Za-z0-9._-]/, "", r)
+        return r
+      }
+      function jnum(line, key,   i, r) {
+        i = index(line, "\"" key "\":")
+        if (!i) return ""
+        r = substr(line, i + length(key) + 3)
+        match(r, /^[ \t]*-?[0-9]+/)
+        if (RSTART == 0) return ""
+        return substr(r, RSTART, RLENGTH)
+      }
+      function jbool(line, key,   i, r) {
+        i = index(line, "\"" key "\":")
+        if (!i) return ""
+        r = substr(line, i + length(key) + 3)
+        sub(/^[ \t]*/, "", r)
+        if (r ~ /^true/) return "true"
+        if (r ~ /^false/) return "false"
+        return ""
+      }
+      { line = line $0 }
+      END {
+        printf "modver=%s\nmodtotal=%s\nmodnew=%s\nmodat=%s\nmodatt=%s\nmodmounted=%s\nmodok=%s\nmodauto=%s\n", \
+          jstr(line, "moduleVersion"), jnum(line, "totalLearned"), jnum(line, "newCount"), \
+          jnum(line, "lastImportAt"), jnum(line, "lastAttemptAt"), \
+          jbool(line, "mounted"), jbool(line, "ok"), jbool(line, "autoApply")
+      }
+    ' "$APP_MODULE_STATUS" 2>/dev/null)"
+  fi
   lastok=1
   [ "$modok" = false ] && lastok=0
   [ -n "$modtotal" ] || modtotal=0
@@ -512,11 +559,19 @@ json_escape() {
   printf '%s' "${1:-}" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n' ' '
 }
 
-# 读取 App 的 learn_config.json；字段缺失或文件不存在时使用默认值。
+# 读取 App 的 learn_config.json；字段缺失或文件不存在时使用默认值。单 awk 取值。
 config_bool() {
   ck=$1; cdef=${2:-true}; cv=""
   if [ -f "$APP_CONFIG" ]; then
-    cv=$(sed -n "s/.*\"$ck\":\(true\|false\).*/\1/p" "$APP_CONFIG" 2>/dev/null | head -1)
+    cv=$(awk -v key="\"$ck\":" '
+      {
+        i = index($0, key)
+        if (i > 0) {
+          r = substr($0, i + length(key))
+          if (r ~ /^true/) { print "true"; exit }
+          if (r ~ /^false/) { print "false"; exit }
+        }
+      }' "$APP_CONFIG" 2>/dev/null)
   fi
   [ -n "$cv" ] || cv=$cdef
   printf '%s' "$cv"

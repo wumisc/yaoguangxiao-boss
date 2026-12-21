@@ -40,6 +40,8 @@ class SkipAccessibilityService : AccessibilityService() {
     private var screenH = 0
     /** 系统里已启用的输入法包名；输入法窗口一律不碰。 */
     private var imePackages: Set<String> = emptySet()
+    private var imeWindowCheckedAt = 0L
+    private var imeWindowVisible = false
     private val windowManager by lazy { getSystemService(WindowManager::class.java) }
 
     private val session by lazy {
@@ -93,12 +95,12 @@ class SkipAccessibilityService : AccessibilityService() {
 
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg.isBlank()) return
+        val eventType = event.eventType
+        val isStateEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         // 输入法正在显示：整窗静默，不抓树、不学习、不点击。
         // Flutter / WebView 的输入框在无障碍树被反复读取时容易丢焦点，输入法会被顶回去。
-        if (isImeScene(pkg)) return
-        val eventType = event.eventType
+        if (isImeScene(pkg, isStateEvent)) return
         val activityClass = event.className?.toString()
-        val isStateEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
 
         // 学习只在窗口状态事件上跑；跳过总开关关闭不影响学习探针。
         if (!settings.enabled && !isStateEvent) return
@@ -113,15 +115,15 @@ class SkipAccessibilityService : AccessibilityService() {
             return
         }
         val now = SystemClock.uptimeMillis()
-        if (settings.enabled && !session.canHandle(now, isStateEvent)) {
+        if (settings.enabled && !session.canHandle(now, isStateEvent, pkg)) {
             if (diag) graph.stats.onThrottle(pkg)
-            dbg { "  节流：两条内容事件间隔 <70ms，丢弃（不抓树）" }
+            dbg { "  节流：内容事件间隔未到（工作期 70ms / 空闲期 800ms），丢弃（不抓树）" }
             return
         }
-        val (w, h) = screenSize()
-        val snapshot = SnapshotMapper.map(pkg, activityClass, root, w, h)
+        ensureScreenSize()
+        val snapshot = SnapshotMapper.map(pkg, activityClass, root, screenW, screenH)
         if (diag) graph.stats.onNodes(snapshot.window.nodes.size)
-        dbg { "事件 pkg=$pkg cls=${event.className} 节点=${snapshot.window.nodes.size} 屏=${w}x$h" }
+        dbg { "事件 pkg=$pkg cls=${event.className} 节点=${snapshot.window.nodes.size} 屏=${screenW}x$screenH" }
 
         graph.learn.onWindow(pkg, snapshot.window.nodes, isStateEvent)
         if (!settings.enabled) return
@@ -182,11 +184,18 @@ class SkipAccessibilityService : AccessibilityService() {
      * 1. 事件来自输入法包名；
      * 2. 窗口列表里存在 TYPE_INPUT_METHOD 的窗口（键盘已弹出）。
      * 两种情况都不该有任何点击与抓树行为。
+     *
+     * windows 是跨进程查询，每条内容事件都问一次太贵：结果缓存 IME_RECHECK_MS，
+     * 输入法相关状态事件（弹出/收起都会发 STATE）强制重查，保证切换跟手。
      */
-    private fun isImeScene(pkg: String): Boolean {
+    private fun isImeScene(pkg: String, stateEvent: Boolean): Boolean {
         if (pkg in imePackages) return true
-        return runCatching { windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } }
+        val now = SystemClock.uptimeMillis()
+        if (!stateEvent && now - imeWindowCheckedAt < IME_RECHECK_MS) return imeWindowVisible
+        imeWindowVisible = runCatching { windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } }
             .getOrDefault(false)
+        imeWindowCheckedAt = now
+        return imeWindowVisible
     }
 
     private fun reasonText(reason: com.wumisc.skipper.engine.IdleReason): String = when (reason) {
@@ -276,9 +285,8 @@ class SkipAccessibilityService : AccessibilityService() {
         screenH = dm.heightPixels
     }
 
-    private fun screenSize(): Pair<Int, Int> {
+    private fun ensureScreenSize() {
         if (screenW <= 0 || screenH <= 0) updateScreenSize()
-        return screenW to screenH
     }
 
     private val heartbeatTask = object : Runnable {
@@ -288,5 +296,8 @@ class SkipAccessibilityService : AccessibilityService() {
         }
     }
 
-    private companion object { const val HEARTBEAT_MS = 10_000L }
+    private companion object {
+        const val HEARTBEAT_MS = 10_000L
+        const val IME_RECHECK_MS = 400L
+    }
 }

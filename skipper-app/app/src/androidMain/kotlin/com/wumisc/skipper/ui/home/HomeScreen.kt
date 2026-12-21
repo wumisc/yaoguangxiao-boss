@@ -73,6 +73,9 @@ fun HomeScreen(
     // 记录列表没变就不重算这三项；HitStore 上限 300 条，但没必要每次重组都全表扫。
     val todayCount = remember(hits) { hits.count { isToday(it.at) } }
     val weekCount = remember(hits) { hits.count { isThisWeek(it.at) } }
+    val candidateCount = remember(learn.candidates) {
+        learn.candidates.count { it.state == com.wumisc.skipper.learn.LearnCandidate.STATE_CANDIDATE }
+    }
     val totalCount = hits.size
     val latest = hits.firstOrNull()
     Column(
@@ -122,7 +125,7 @@ fun HomeScreen(
             })
             Spacer(Modifier.height(8.dp))
             Text(
-                "候选 ${learn.candidateCount} · 已学 ${learn.learned.size}" +
+                "候选 $candidateCount · 已学 ${learn.learned.size}" +
                     if (learn.queue.isNotEmpty()) " · 队列 ${learn.queue.size}" else "",
                 style = MiuixTheme.textStyles.body1,
                 color = onSurfaceColor(),

@@ -10,10 +10,32 @@
 
   var $ = function (id) { return document.getElementById(id); };
 
+  // 差值写入：6 秒轮询里状态大多没变，textContent / className / disabled 写相同值也会让浏览器标脏，
+  // 这里全部先比对再写，状态不变时 render() 对 DOM 零改动。
+  var textCache = {};
+  function setText(el, v) {
+    if (!el) return;
+    var s = String(v);
+    if (textCache[el.id] === s) return;
+    textCache[el.id] = s;
+    el.textContent = s;
+  }
+  function setClass(el, v) {
+    if (el && el.className !== v) el.className = v;
+  }
+  function setDisabled(el, v) {
+    if (el && el.disabled !== !!v) el.disabled = !!v;
+  }
+  function setTitle(el, v) {
+    if (el && el.title !== v) el.title = v;
+  }
+
   function setSwitch(el, on) {
     if (!el) return;
-    el.classList.toggle('on', !!on);
-    el.setAttribute('aria-checked', on ? 'true' : 'false');
+    var v = !!on;
+    if (el.classList.contains('on') !== v) el.classList.toggle('on', v);
+    var aria = v ? 'true' : 'false';
+    if (el.getAttribute('aria-checked') !== aria) el.setAttribute('aria-checked', aria);
   }
 
   function logDiag(s) {
@@ -352,29 +374,23 @@
 
     var pill = $('statePill');
     if (pill) {
-      pill.textContent = state.on ? (state.mounted ? '拦截生效中' : '已开启·待挂载') : '已暂停';
-      pill.className = 'pill ' + (state.on ? 'pill-on' : 'pill-off');
+      setText(pill, state.on ? (state.mounted ? '拦截生效中' : '已开启·待挂载') : '已暂停');
+      setClass(pill, 'pill ' + (state.on ? 'pill-on' : 'pill-off'));
     }
 
-    var mh = $('mountHint');
-    if (mh) {
-      mh.textContent = state.on
-        ? (state.mounted ? 'hosts 已挂载，广告请求正在被拦截' : '规则已开启，但 hosts 尚未挂载，可点「立即重载规则」')
-        : '总开关已关闭：全部规则停用，系统 hosts 已还原（重启后仍保持关闭）';
-    }
+    setText($('mountHint'), state.on
+      ? (state.mounted ? 'hosts 已挂载，广告请求正在被拦截' : '规则已开启，但 hosts 尚未挂载，可点「立即重载规则」')
+      : '总开关已关闭：全部规则停用，系统 hosts 已还原（重启后仍保持关闭）');
 
     var bt = $('boostToggle');
     setSwitch(bt, state.boostOn);
 
-    var bh = $('boostHint');
-    if (bh) {
-      bh.textContent = state.boostOn
-        ? '已开启：精选 ' + state.base + ' + 增强 ' + state.boost + ' 条'
-        : '已关闭：仅保留精选 ' + state.base + ' 条，兼容性优先';
-    }
+    setText($('boostHint'), state.boostOn
+      ? '已开启：精选 ' + state.base + ' + 增强 ' + state.boost + ' 条'
+      : '已关闭：仅保留精选 ' + state.base + ' 条，兼容性优先');
 
     // 总开关关闭时，增强开关置灰（规则不参与任何拦截）
-    if (bt) bt.disabled = !state.on;
+    setDisabled(bt, !state.on);
 
     var lm = $('learnMasterToggle');
     setSwitch(lm, state.learnEnabled);
@@ -384,7 +400,7 @@
       var heart = state.appFresh
         ? (state.appAge <= 1 ? '刚刚' : state.appAge + 's 前')
         : '无心跳';
-      lh.textContent =
+      setText(lh,
         '总开关 ' + (state.learnEnabled ? '开' : '关') +
         ' · 已确认 ' + state.learned + ' 条 · 候选 ' + state.cand +
         ' · 队列 ' + state.queue +
@@ -397,31 +413,31 @@
           ? ' · 模块 ' + state.moduleVersion + ' 已导入 ' + state.moduleTotal + ' 条' +
             (state.moduleNew ? '（本次新增 ' + state.moduleNew + '）' : '') +
             ' · 自动应用 ' + (state.moduleAutoApply ? '开' : '关')
-          : ' · 模块未回写');
+          : ' · 模块未回写'));
     }
 
     var now = $('learnNowBtn');
     if (now) {
-      now.disabled = !state.appReady || state.reqPending || !state.learnEnabled;
-      now.title = !state.learnEnabled
+      setDisabled(now, !state.appReady || state.reqPending || !state.learnEnabled);
+      setTitle(now, !state.learnEnabled
         ? '姚广孝学习总开关已关'
         : (state.reqPending
           ? '等待 App 处理上一次学习请求'
-          : (state.appReady ? '让 App 学习当前界面' : '等待 App 心跳（确认 App 正在运行）'));
+          : (state.appReady ? '让 App 学习当前界面' : '等待 App 心跳（确认 App 正在运行）')));
     }
     var imp = $('importLearnBtn');
     if (imp) {
-      imp.disabled = !state.learnEnabled;
-      imp.title = state.learnEnabled
+      setDisabled(imp, !state.learnEnabled);
+      setTitle(imp, state.learnEnabled
         ? '只读取 App 学习结果并并入 learned.txt，不强制重载 hosts'
-        : '姚广孝学习总开关已关';
+        : '姚广孝学习总开关已关');
     }
     var sync = $('syncLearnBtn');
     if (sync) {
-      sync.disabled = !state.learnEnabled;
-      sync.title = state.learnEnabled
+      setDisabled(sync, !state.learnEnabled);
+      setTitle(sync, state.learnEnabled
         ? '导入 App 学习结果，并立即重建、挂载 hosts'
-        : '姚广孝学习总开关已关';
+        : '姚广孝学习总开关已关');
     }
   }
 
@@ -474,11 +490,11 @@
     state.moduleAutoApply = data.moduleAutoApply === true;
     state.loaded = true;
     state.lastRefreshAt = Date.now();
-    if ($('stRules')) $('stRules').textContent = data.rules || 0;
-    if ($('stBase')) $('stBase').textContent = data.base || 0;
-    if ($('stBoost')) $('stBoost').textContent = data.boost || 0;
-    if ($('stCustom')) $('stCustom').textContent = data.custom || 0;
-    if ($('whiteCount')) $('whiteCount').textContent = ' · 已放行 ' + (data.white || 0) + ' 条';
+    setText($('stRules'), data.rules || 0);
+    setText($('stBase'), data.base || 0);
+    setText($('stBoost'), data.boost || 0);
+    setText($('stCustom'), data.custom || 0);
+    setText($('whiteCount'), ' · 已放行 ' + (data.white || 0) + ' 条');
     render();
     return true;
   }
@@ -688,23 +704,27 @@
   function boot() {
     var pill = $('statePill');
     if (pill) { pill.textContent = '连接中'; pill.className = 'pill'; }
+    textCache['statePill'] = '连接中';
 
-    exec('echo YGB_READY')
+    // 一次 exec 同时完成：桥接回显探测 + 定位模块目录 + 读版本号（原来串行 3 次往返）。
+    var probeCmd = 'echo YGB_READY; for d in /data/adb/modules/yaoguangxiao_boss /data/adb/modules_update/yaoguangxiao_boss; do ' +
+      '[ -d "$d" ] && echo "YGB_DIR=$d" && echo "YGB_VER=$(sed -n \'s/^version=//p\' "$d/module.prop" 2>/dev/null)"; done';
+    exec(probeCmd)
       .then(function (out) {
-        if (String(out).indexOf('YGB_READY') < 0) throw new Error('桥接无回显');
+        var text = String(out || '');
+        if (text.indexOf('YGB_READY') < 0) throw new Error('桥接无回显');
         logDiag('桥接正常: ' + bridgeLabel);
-        return exec('for d in /data/adb/modules/yaoguangxiao_boss /data/adb/modules_update/yaoguangxiao_boss; do [ -d "$d" ] && echo "YGB_DIR=$d"; done');
-      })
-      .then(function (out) {
-        var m = String(out || '').match(/YGB_DIR=([^\s]+)/);
+        var m = text.match(/YGB_DIR=([^\s]+)/);
         if (m) { MODDIR = m[1]; CMD = '/system/bin/sh ' + MODDIR + '/bin/ygb'; }
-        return refreshAll().then(function (v) {
+        var v = text.match(/YGB_VER=([^\s]+)/);
+        if (v && v[1]) setText($('verText'), '姚广孝 BOSS ' + v[1]);
+        return refreshAll().then(function (res) {
           refreshLogCache()['catch'](function () {});
-          return v;
+          return res;
         });
       })
       ['catch'](function (e) {
-        if (pill) { pill.textContent = '连接失败'; pill.className = 'pill pill-off'; }
+        if (pill) { pill.textContent = '连接失败'; pill.className = 'pill pill-off'; textCache['statePill'] = '连接失败'; }
         var bar = $('errorBar');
         if (bar && !bar.classList.contains('hidden')) return;
         showError('未能连接模块', '原因：' + (e && e.message ? e.message : '未知'));
@@ -876,11 +896,6 @@
         }));
       })(actions[i]);
     }
-
-    exec('grep "^version=" ' + MODDIR + '/module.prop').then(function (v) {
-      var ver = (v.split('=')[1] || '').trim();
-      if (ver && $('verText')) $('verText').textContent = '姚广孝 BOSS ' + ver;
-    })['catch'](function () { /* ignore */ });
 
     boot();
     startAutoRefresh();

@@ -29,22 +29,25 @@ object SkipEngine {
             return Verdict.Idle(IdleReason.COOLDOWN)
         }
 
-        val applicable = rules.filter { it.enabled && it.matchesPackage(window.pkg) }
-        if (applicable.isEmpty()) return Verdict.Idle(IdleReason.NO_NODE)
+        // 热路径：不再每帧 filter 出新的规则列表，直接遍历并跳过不适用项，零分配。
+        var hasApplicable = false
+        for (rule in rules) {
+            if (rule.enabled && rule.matchesPackage(window.pkg)) { hasApplicable = true; break }
+        }
+        if (!hasApplicable) return Verdict.Idle(IdleReason.NO_NODE)
 
         var best: Verdict.Skip? = null
         var bestScore = 0f
         var bestRule: String? = null
         // 不可点、无尺寸的节点无论哪条规则都不可能命中，先筛掉再清洗文字。
-        val features = window.nodes.mapNotNull { node ->
-            if ((!node.clickable && !node.clickableAncestor) || node.bounds.width <= 0 || node.bounds.height <= 0) {
-                null
-            } else {
-                NodeFeatures(node)
-            }
+        val features = ArrayList<NodeFeatures>(window.nodes.size)
+        for (node in window.nodes) {
+            if ((!node.clickable && !node.clickableAncestor) || node.bounds.width <= 0 || node.bounds.height <= 0) continue
+            features += NodeFeatures(node)
         }
 
-        for (rule in applicable) {
+        for (rule in rules) {
+            if (!rule.enabled || !rule.matchesPackage(window.pkg)) continue
             for (f in features) {
                 val score = Scoring.score(f, rule, window)
                 if (score <= 0f) continue

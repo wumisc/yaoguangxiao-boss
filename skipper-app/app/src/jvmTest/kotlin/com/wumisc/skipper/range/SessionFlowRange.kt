@@ -96,6 +96,25 @@ class SessionFlowRange {
     }
 
     @Test
+    fun `工作窗口过后 内容事件放宽到低频抓树 状态事件不受限`() {
+        val s = session(config = EngineConfig(windowMillis = 3_000, cooldownMillis = 3_000, maxPerWindow = 2, minScore = 0.8f))
+        s.onEvent("com.qiyi.video", "AdActivity", window(), now = 100)
+        // 4_100：工作窗口已过（100+3000），但距上次内容事件 4000ms ≥ 800ms，放行这一条
+        assertTrue(s.canHandle(4_100))
+        val late = s.onEvent("com.qiyi.video", "AdActivity", window(), now = 4_100)
+        assertEquals(IdleReason.WINDOW_EXPIRED, (late as Verdict.Idle).reason)
+        // 空闲期不再 70ms 抓一次整树：70ms、799ms 都不放行
+        assertTrue(!s.canHandle(4_170))
+        assertTrue(!s.canHandle(4_899))
+        // 状态事件永远放行，且不消耗内容事件的节流时间
+        assertTrue(s.canHandle(4_100, isStateEvent = true))
+        assertTrue(s.canHandle(4_900))
+        val again = s.onEvent("com.qiyi.video", "AdActivity", window(), now = 4_900)
+        assertEquals(IdleReason.WINDOW_EXPIRED, (again as Verdict.Idle).reason)
+        assertTrue(!s.canHandle(5_000))
+    }
+
+    @Test
     fun `两条事件贴太近 第二条被节流丢掉`() {
         val s = session()
         s.onEvent("com.qiyi.video", "AdActivity", window(), now = 100)

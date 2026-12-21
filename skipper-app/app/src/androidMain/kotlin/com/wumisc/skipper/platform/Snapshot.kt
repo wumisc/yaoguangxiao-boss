@@ -23,8 +23,8 @@ object SnapshotMapper {
     private const val MAX_NODES = 240
 
     fun map(pkg: String, activityClass: String?, root: AccessibilityNodeInfo, screenWidth: Int, screenHeight: Int): AndroidSnapshot {
-        val nodes = ArrayList<UiNode>(64)
-        val index = HashMap<Int, AccessibilityNodeInfo>(64)
+        val nodes = ArrayList<UiNode>(128)
+        val index = HashMap<Int, AccessibilityNodeInfo>(128)
         val rect = Rect()
 
         fun walk(node: AccessibilityNodeInfo, depth: Int, parentClickable: Boolean) {
@@ -49,11 +49,13 @@ object SnapshotMapper {
                 )
                 index[id] = node
             }
+            // 子节点共用同一个 parentClickable，循环外算一次。
+            val childParentClickable = parentClickable || node.isClickable
             var i = 0
             while (i < node.childCount && nodes.size < MAX_NODES) {
                 val child = node.getChild(i)
                 if (child != null) {
-                    walk(child, depth + 1, parentClickable || node.isClickable)
+                    walk(child, depth + 1, childParentClickable)
                 }
                 i++
             }

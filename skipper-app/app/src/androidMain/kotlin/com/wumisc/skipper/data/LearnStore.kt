@@ -62,6 +62,7 @@ class LearnStore(private val context: Context) {
     private var module = ModuleStatus()
     private var lastLearnAt = 0L
     private var lastScanAt = 0L
+    @Volatile
     private var lastStatusWrite = 0L
     private var currentPkg = ""
     @Volatile
@@ -79,10 +80,16 @@ class LearnStore(private val context: Context) {
     val state: StateFlow<LearnUiState> = _state.asStateFlow()
 
     init {
+        // 主线程只读很小的配置并立刻发布首帧；candidates/learned/queue/module_status 的整表读盘
+        // 放到 IO 线程，冷启动不再在 SkipperApp.onCreate 里同步读四份文件 + 同步写 status.json。
         ensureDefaultConfig()
-        reloadFromDisk()
+        config = readConfig()
         publish()
-        writeStatus(force = true)
+        scope.launch {
+            reloadFromDisk()
+            publish()
+            writeStatus(force = true)
+        }
     }
 
     fun catalog(): SdkCatalog = catalog
@@ -422,8 +429,9 @@ class LearnStore(private val context: Context) {
             error = lastError,
             currentPkg = currentPkg,
         )
-        // 状态写盘节流，且绝不占用调用线程（无障碍主线程 / Compose 主线程）。
-        scope.launch { writeStatus() }
+        // 状态写盘节流，且绝不占用调用线程（无障碍主线程 / Compose 主线程）；
+        // 5s 节流窗口内连发射也不发，切 App 不再每次唤醒 IO 线程。
+        if (System.currentTimeMillis() - lastStatusWrite >= STATUS_INTERVAL_MS) scope.launch { writeStatus() }
     }
 
     private fun appVersion(): String = appVersionName

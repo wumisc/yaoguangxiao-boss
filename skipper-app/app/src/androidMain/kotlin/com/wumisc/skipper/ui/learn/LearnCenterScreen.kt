@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +59,10 @@ fun LearnCenterScreen(
     onSetDiag: (Boolean) -> Unit,
     onRefresh: () -> Unit,
 ) {
+    val candidateCount = remember(state.candidates) {
+        state.candidates.count { it.state == LearnCandidate.STATE_CANDIDATE }
+    }
+
     val context = LocalContext.current
     Column(
         Modifier
@@ -184,7 +189,7 @@ fun LearnCenterScreen(
             CardTitle("当前状态")
             Spacer(Modifier.height(8.dp))
             Text(
-                "候选 ${state.candidateCount} · 已学 ${state.learned.size} · 队列 ${state.queue.size}",
+                "候选 $candidateCount · 已学 ${state.learned.size} · 队列 ${state.queue.size}",
                 style = MiuixTheme.textStyles.body1,
                 color = onSurfaceColor(),
             )
@@ -228,7 +233,15 @@ fun LearnCenterScreen(
                 )
             })
             Spacer(Modifier.height(6.dp))
-            val visible = state.candidates.filter { it.state != LearnCandidate.STATE_IGNORED }.take(40)
+            val visible = remember(state.candidates) {
+                state.candidates.filter { it.state != LearnCandidate.STATE_IGNORED }.take(40)
+            }
+            // 「是否已学」用哈希集合查，避免 40 行 × 最多 2000 条已学记录每次重组都做一遍 O(n) 扫描。
+            val learnedKeys = remember(state.learned) {
+                HashSet<String>(state.learned.size * 2).apply {
+                    state.learned.forEach { add(it.domain + "\u0000" + it.pkg) }
+                }
+            }
             if (visible.isEmpty()) {
                 EmptyHint("还没有候选。打开一个带广告 SDK 的 App，再回来刷新。")
             } else {
@@ -236,7 +249,7 @@ fun LearnCenterScreen(
                     if (index > 0) HairLine()
                     CandidateRow(
                         c = c,
-                        learned = state.learned.any { it.domain == c.domain && it.pkg == c.pkg },
+                        learned = (c.domain + "\u0000" + c.pkg) in learnedKeys,
                         onConfirm = { onConfirm(c) },
                         onIgnore = { onIgnore(c) },
                     )
@@ -251,7 +264,8 @@ fun LearnCenterScreen(
             if (state.learned.isEmpty()) {
                 EmptyHint("确认后的域名会出现在这里，并写进 learned.tsv。")
             } else {
-                state.learned.take(60).forEachIndexed { index, item ->
+                val visibleLearned = remember(state.learned) { state.learned.take(60) }
+                visibleLearned.forEachIndexed { index, item ->
                     if (index > 0) HairLine()
                     LearnedRow(item = item, onRemove = { onRemoveLearned(item) })
                 }

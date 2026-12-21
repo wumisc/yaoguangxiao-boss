@@ -52,7 +52,7 @@ class LearnCoordinator(
         if (observer != null) return
         observe()
         handlePendingRequest()
-        scope.launch { store.refresh() }
+        // LearnStore.init 已在 IO 线程加载磁盘状态；这里不再重复 refresh 一次全量读盘。
         heartbeatJob = scope.launch {
             while (isActive) {
                 store.heartbeat()

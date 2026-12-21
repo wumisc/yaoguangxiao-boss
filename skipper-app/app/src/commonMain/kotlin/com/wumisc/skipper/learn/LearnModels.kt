@@ -85,6 +85,9 @@ data class ModuleStatus(
 
 /** UI 一次刷新拿到的全部学习状态。 */
 data class LearnUiState(
+    // currentPkg 放第一位：切 App 时它必然不同，equals 第一项就返回 false，
+    // 不用再逐项比较后面最多 2000 条的 candidates / learned 列表（StateFlow 去重会走 equals）。
+    val currentPkg: String = "",
     val config: LearnConfig = LearnConfig(),
     val candidates: List<LearnCandidate> = emptyList(),
     val learned: List<LearnedDomain> = emptyList(),
@@ -95,7 +98,6 @@ data class LearnUiState(
     val thermal: Int = 0,
     val battery: Int = 0,
     val error: String = "",
-    val currentPkg: String = "",
 ) {
     val candidateCount: Int get() = candidates.count { it.state == LearnCandidate.STATE_CANDIDATE }
     val confirmedCount: Int get() = learned.size

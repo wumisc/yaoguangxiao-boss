@@ -3,6 +3,10 @@
 > 去广告 · 跳广告 · 杀掉一切广告
 > 基于 KernelSU 4.2.0 的 hosts 规则拦截模块，仅供学习参考。
 
+## v1.9.6 / APK 0.4.5-m21（2026-12-21）
+
+深度流畅度优化，不改规则、不改协议。真机侧：无障碍服务不再每条内容事件都查一遍窗口列表（输入法窗口结果缓存 400ms，输入法 STATE 事件强制重查）；工作窗口已过或本窗已点满后的「空闲期」，内容事件抓树从 70ms 放宽到 800ms（切 App 不降频、STATE 事件永远放行）；引擎判定不再每帧分配适用规则列表，快照映射去掉循环内重复读取与扩容。App 侧：学习存储首帧先发配置、四份 TSV/JSON 的整表读盘挪到 IO 线程，`LearnCoordinator.start()` 不再重复 refresh；`LearnUiState.currentPkg` 提到第一位让 StateFlow 去重短路，5s 节流内的状态写盘不再唤醒 IO；学习中心「是否已学」改哈希集合 O(1) 查询并缓存候选/已学视图。模块脚本：`count_valid`/`count_cand`/`count_queue`/`config_bool`/`count_get` 与 `ui-status` 里 8 个 `module_status` 字段全部单进程化，`ui-status` 单次 fork 估算约 55–60 → 约 15，Linux 测试机实测单次耗时 235ms → 121ms。WebUI：`render()` 全部差值写入、状态不变轮询零 DOM 写入；启动把桥接探测/目录定位/版本号合并成一次 exec。APK 升到 0.4.5-m21 / versionCode 23，`service.sh` 的 `APP_VER` 对齐 23 并同步内置 APK。详见 `docs/SKIPPER-M21-DEEP-PERF.md`。
+
 ## v1.9.5 / APK 0.4.4-m20（2026-12-15）
 
 这一版只做流畅度，不改规则、不改拦截逻辑。WebUI 三个开关改成「点击即翻转 + 每开关独立收敛」：不再用全局 `busy` 丢弃点击，桥接慢时连点只发最终态，命令在途显示很轻的 `pending` 呼吸，刷新回包也不会把刚点的结果顶回去；自动刷新从每 5 秒跑 4 条命令（`ui-status`/`list`/`white`/`learn-cand`）降为每 6 秒只跑 1 条 `ui-status`，列表只在操作后刷新，内容没变不重建 DOM；背景光晕去掉整页 `filter: blur(2px)`，玻璃卡模糊 18px→12px，开关过渡改合成器属性并补 `:active` 按压与「减少动态效果」适配。APK 把每个 Tab 拆成独立入口收集状态，设置/命中/诊断变化不再让整棵 AppRoot（含液态玻璃导航栏）重组；首页 5 秒时钟和 1 秒诊断各自关在小组件里；`hits` 计数用 `remember(hits)` 缓存；记录页由「一次性组合最多 300 张卡」改为 `LazyColumn` 按需组合；设置写盘只写变化项、值没变不写。APK 升到 0.4.4-m20 / versionCode 22。详见 `docs/SKIPPER-M20-SMOOTH.md`。

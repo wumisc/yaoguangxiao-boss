@@ -343,6 +343,80 @@ function fakeYgb(state) {
     eq('S13 回退 execCommand 复制', ctx.document.copied, 'true');
   }
 
+
+  // 场景 14：桥接慢时连点不丢——点击即时翻转、命令串行收敛、最终态跟手
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 400); }
+    }));
+    await sleep(1800);
+    eq('S14 启动后总开关为开', ctx.els.toggle._cls.has('on'), 'true');
+    ctx.els.toggle.click();
+    await sleep(120);
+    eq('S14 点击后立即变关', ctx.els.toggle._cls.has('on'), 'false');
+    eq('S14 命令在途显示 pending', ctx.els.toggle._cls.has('pending'), 'true');
+    ctx.els.toggle.click();
+    await sleep(120);
+    eq('S14 第二次点击仍即时翻转', ctx.els.toggle._cls.has('on'), 'true');
+    await sleep(1500);
+    eq('S14 最终状态跟最后一次点击', ctx.els.toggle._cls.has('on'), 'true');
+    eq('S14 收敛后清除 pending', ctx.els.toggle._cls.has('pending'), 'false');
+    const sent = ctx.cmds.filter(c => /ygb (on|off)$/.test(c.trim())).length;
+    eq('S14 两次意图都下发', sent, '2');
+  }
+
+  // 场景 15：内容没变时刷新不重建列表 DOM（不打乱滚动、不闪）
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+    }));
+    await sleep(1200);
+    const firstLearn = ctx.els.learnList.children[0];
+    const statusBtn = ctx.document.querySelectorAll('[data-act]').filter(b => b.attrs['data-act'] === 'status')[0];
+    statusBtn.click();
+    await sleep(700);
+    eq('S15 刷新后候选节点复用', ctx.els.learnList.children[0] === firstLearn, 'true');
+    eq('S15 刷新不追加重复节点', ctx.els.learnList.children.length, '1');
+  }
+
+  // 场景 16：状态没变时刷新对 DOM 零写入（不 textContent / className 标脏）
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+    }));
+    await sleep(1200);
+    let writes = 0;
+    ['stRules', 'learnHint', 'mountHint', 'statePill', 'stBase', 'boostHint'].forEach(id => {
+      const el = ctx.els[id];
+      let tv = el.textContent, cv = el.className;
+      Object.defineProperty(el, 'textContent', { get() { return tv; }, set(v) { writes++; tv = v; }, configurable: true });
+      Object.defineProperty(el, 'className', { get() { return cv; }, set(v) { writes++; cv = v; }, configurable: true });
+    });
+    const statusBtn = ctx.document.querySelectorAll('[data-act]').filter(b => b.attrs['data-act'] === 'status')[0];
+    statusBtn.click();
+    await sleep(700);
+    eq('S16 状态未变刷新不写 DOM', writes, '0');
+    st.rules = 9999;
+    statusBtn.click();
+    await sleep(700);
+    eq('S16 状态变化才写入新值', writes > 0 && ctx.els.stRules.textContent, '9999');
+  }
+
+  // 场景 17：启动探测合并为一次 exec（桥接回显 + 模块目录 + 版本号）
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+    }));
+    await sleep(1300);
+    eq('S17 桥接探测只发一次', ctx.cmds.filter(c => /YGB_READY/.test(c)).length, '1');
+    eq('S17 探测命令带模块版本读取', ctx.cmds.some(c => /YGB_VER=/.test(c) && /module\.prop/.test(c)), 'true');
+    eq('S17 不再单独 grep 版本', ctx.cmds.some(c => /^grep "\^version="/.test(c)), 'false');
+  }
+
   console.log('\n==== WebUI 结果: PASS=' + pass + ' FAIL=' + fail + ' ====');
   process.exit(fail ? 1 : 0);
 })();

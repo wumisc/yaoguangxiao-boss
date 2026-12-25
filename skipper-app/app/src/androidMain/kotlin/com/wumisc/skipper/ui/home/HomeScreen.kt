@@ -39,6 +39,7 @@ import com.wumisc.skipper.data.RuntimeStats
 import com.wumisc.skipper.data.SkipHit
 import com.wumisc.skipper.learn.LearnUiState
 import com.wumisc.skipper.ui.components.CardTitle
+import com.wumisc.skipper.ui.components.DailyTipCard
 import com.wumisc.skipper.ui.components.Dot
 import com.wumisc.skipper.ui.components.EmptyHint
 import com.wumisc.skipper.ui.components.Label
@@ -87,7 +88,10 @@ fun HomeScreen(
         Spacer(Modifier.height(18.dp))
         Header(connected = connected, aliveAt = aliveAt)
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
+        DailyTipCard()
+
+        Spacer(Modifier.height(12.dp))
         SkipperCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SkipRing(todayCount)

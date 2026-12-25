@@ -354,6 +354,25 @@ textarea.log { white-space: pre-wrap; }
 
 .hidden { display: none; }
 
+/* ---------- 每日温馨提示 ---------- */
+.tip-card { position: relative; overflow: hidden; }
+.tip-card::before {
+  content: "“";
+  position: absolute;
+  right: 14px;
+  top: 0;
+  font-size: 64px;
+  line-height: 1;
+  font-family: Georgia, "Times New Roman", serif;
+  color: var(--gold);
+  opacity: .15;
+  pointer-events: none;
+}
+.tip-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tip-head h2 { margin: 0; color: var(--gold); }
+.tip-day { font-size: 10.5px; color: var(--text-dim); letter-spacing: .5px; }
+.tip-text { margin: 9px 0 0; font-size: 14px; line-height: 1.8; color: var(--text); letter-spacing: .2px; }
+
 .foot {
   display: flex;
   justify-content: space-between;

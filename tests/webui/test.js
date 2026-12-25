@@ -57,7 +57,8 @@ function makeEnv(ksuFactory, shell, opts) {
   const nav = (opts && opts.noClipboard) ? {} : { clipboard: { writeText(t) { clipboard.push(String(t)); return Promise.resolve(); } } };
   const ctx = {
     document: doc, navigator: nav, location: { href: 'ksu://webui' },
-    setTimeout, clearTimeout, setInterval, clearInterval, Promise, console, JSON, String, Object, Array, Date,
+    setTimeout, clearTimeout, setInterval, clearInterval, Promise, console, JSON, String, Object, Array,
+    Date: (opts && opts.Date) || Date,
     requestAnimationFrame: cb => setTimeout(cb, 0), els, cmds, shell, clipboard
   };
   ctx.window = ctx;
@@ -415,6 +416,34 @@ function fakeYgb(state) {
     eq('S17 桥接探测只发一次', ctx.cmds.filter(c => /YGB_READY/.test(c)).length, '1');
     eq('S17 探测命令带模块版本读取', ctx.cmds.some(c => /YGB_VER=/.test(c) && /module\.prop/.test(c)), 'true');
     eq('S17 不再单独 grep 版本', ctx.cmds.some(c => /^grep "\^version="/.test(c)), 'false');
+  }
+
+  // 场景 18：每日温馨提示——一天一条、同一天稳定、相邻两天不同
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
+    const fakeDateAt = (y, mo, d, hh) => {
+      const fixed = new Date(y, mo, d, hh || 9, 0, 0).getTime();
+      return class FakeDate extends Date {
+        constructor(...a) { if (a.length === 0) super(fixed); else super(...a); }
+        static now() { return fixed; }
+      };
+    };
+    const mk = (y, mo, d, hh) => makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+    }), undefined, { Date: fakeDateAt(y, mo, d, hh) });
+    const ctxA = mk(2026, 11, 25, 9);
+    await sleep(900);
+    const tipA = ctxA.els.dailyTip.textContent;
+    eq('S18 温馨提示已展示', !!tipA && tipA !== '……' && tipA.length >= 10, 'true');
+    const ctxB = mk(2026, 11, 25, 23);
+    await sleep(900);
+    eq('S18 同一天文案一致', ctxB.els.dailyTip.textContent, tipA);
+    const ctxC = mk(2026, 11, 26, 9);
+    await sleep(900);
+    eq('S18 第二天换一条', ctxC.els.dailyTip.textContent !== tipA && ctxC.els.dailyTip.textContent !== '……', 'true');
+    const ctxD = mk(2027, 0, 1, 0);
+    await sleep(900);
+    eq('S18 跨年也有文案', ctxD.els.dailyTip.textContent.length >= 10, 'true');
   }
 
   console.log('\n==== WebUI 结果: PASS=' + pass + ' FAIL=' + fail + ' ====');

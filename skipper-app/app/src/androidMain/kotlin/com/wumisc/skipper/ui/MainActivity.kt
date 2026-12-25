@@ -48,6 +48,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private val versionName: String by lazy {
-        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0.4.5-m21"
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0.4.6-m22"
     }
 }

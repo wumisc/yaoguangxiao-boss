@@ -3,6 +3,10 @@
 > 去广告 · 跳广告 · 杀掉一切广告
 > 基于 KernelSU 4.2.0 的 hosts 规则拦截模块，仅供学习参考。
 
+## v1.9.7 / APK 0.4.6-m22（2026-12-25）
+
+新增「每日温馨提示」：WebUI 页脚上方与 APK 首页头部下方各加一张温馨提示卡，共 31 句原创文案，语气走温和慢悠悠的老爷爷碎碎念路数（不署名、不假托真人）。两端同一份文案、同一套取模算法（本地日期 epochDay % 31），同一天显示同一句，每过一天自动换下一句，31 天循环；WebUI 在 6 秒自动刷新里顺带按日期键重算，页面常驻跨零点也会换；APK 卡内定时到下一个本地零点自动换句。APK 升到 0.4.6-m22 / versionCode 24，`service.sh` 的 `APP_VER` 对齐 24 并同步内置 APK。详见 `docs/SKIPPER-M22-DAILY-TIP.md`。
+
 ## v1.9.6 / APK 0.4.5-m21（2026-12-21）
 
 深度流畅度优化，不改规则、不改协议。真机侧：无障碍服务不再每条内容事件都查一遍窗口列表（输入法窗口结果缓存 400ms，输入法 STATE 事件强制重查）；工作窗口已过或本窗已点满后的「空闲期」，内容事件抓树从 70ms 放宽到 800ms（切 App 不降频、STATE 事件永远放行）；引擎判定不再每帧分配适用规则列表，快照映射去掉循环内重复读取与扩容。App 侧：学习存储首帧先发配置、四份 TSV/JSON 的整表读盘挪到 IO 线程，`LearnCoordinator.start()` 不再重复 refresh；`LearnUiState.currentPkg` 提到第一位让 StateFlow 去重短路，5s 节流内的状态写盘不再唤醒 IO；学习中心「是否已学」改哈希集合 O(1) 查询并缓存候选/已学视图。模块脚本：`count_valid`/`count_cand`/`count_queue`/`config_bool`/`count_get` 与 `ui-status` 里 8 个 `module_status` 字段全部单进程化，`ui-status` 单次 fork 估算约 55–60 → 约 15，Linux 测试机实测单次耗时 235ms → 121ms。WebUI：`render()` 全部差值写入、状态不变轮询零 DOM 写入；启动把桥接探测/目录定位/版本号合并成一次 exec。APK 升到 0.4.5-m21 / versionCode 23，`service.sh` 的 `APP_VER` 对齐 23 并同步内置 APK。详见 `docs/SKIPPER-M21-DEEP-PERF.md`。

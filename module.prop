@@ -1,6 +1,6 @@
 id=yaoguangxiao_boss
 name=姚广孝 BOSS
-version=v1.9.6
-versionCode=10099
+version=v1.9.7
+versionCode=10100
 author=DoubaoWork
-description=去广告·跳广告，hosts 规则共 21901 条（精选 251 + 增强 21650）。v1.9.6 深度优化流畅度：无障碍事件空闲期放宽抓树、缓存输入法窗口查询、引擎热路径零分配；学习存储异步加载、学习中心列表哈希记忆化；ygb 状态查询单进程化，WebUI 轮询状态不变零 DOM 写入、启动探测合并为一次。内置 APK 0.4.5-m21。KSU 4.2.0。仅供学习参考。
+description=去广告·跳广告，hosts 规则共 21901 条（精选 251 + 增强 21650）。v1.9.7 新增每日温馨提示：按本地日期每天换一句，语气像老爷爷的温和碎碎念，WebUI 与 APK 首页同文案同步轮换（共 31 句，原创文案），跨零点自动更新。内置 APK 0.4.6-m22。KSU 4.2.0。仅供学习参考。

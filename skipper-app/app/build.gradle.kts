@@ -38,8 +38,8 @@ android {
         applicationId = "com.wumisc.skipper"
         minSdk = 33
         targetSdk = 37
-        versionCode = 23
-        versionName = "0.4.5-m21"
+        versionCode = 24
+        versionName = "0.4.6-m22"
     }
 
     buildTypes {

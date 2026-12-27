@@ -44,6 +44,9 @@ class SkipperApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // :learner 只跑 JobScheduler 的深度补扫（由 LearnJobService 驱动），
+        // 不初始化主进程那套存储/FileObserver/心跳；扫完进程随系统回收，最省电。
+        if (Application.getProcessName().orEmpty().endsWith(":learner")) return
         // FileObserver 只在 App 进程存在时工作；不额外拉起进程、不常驻轮询。
         graph.learn.start()
     }

@@ -6,14 +6,18 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import com.wumisc.skipper.learn.AdHit
+import com.wumisc.skipper.learn.DeepLast
 import com.wumisc.skipper.learn.LearnCandidate
 import com.wumisc.skipper.learn.LearnConfig
+import com.wumisc.skipper.learn.LearnJobScheduler
 import com.wumisc.skipper.learn.LearnContract
 import com.wumisc.skipper.learn.LearnRequest
 import com.wumisc.skipper.learn.LearnTsv
 import com.wumisc.skipper.learn.LearnUiState
 import com.wumisc.skipper.learn.LearnedDomain
 import com.wumisc.skipper.learn.LearnQueueItem
+import com.wumisc.skipper.learn.LearnRules
 import com.wumisc.skipper.learn.ModuleStatus
 import com.wumisc.skipper.learn.SdkEntry
 import com.wumisc.skipper.learn.SdkCatalog
@@ -62,6 +66,7 @@ class LearnStore(private val context: Context) {
     private var module = ModuleStatus()
     private var lastLearnAt = 0L
     private var lastScanAt = 0L
+    private var deepLast = DeepLast()
     @Volatile
     private var lastStatusWrite = 0L
     private var currentPkg = ""
@@ -89,6 +94,7 @@ class LearnStore(private val context: Context) {
             reloadFromDisk()
             publish()
             writeStatus(force = true)
+            syncJob()
         }
     }
 
@@ -105,7 +111,15 @@ class LearnStore(private val context: Context) {
     fun setConfig(next: LearnConfig) {
         config = next.copy(updatedAt = System.currentTimeMillis() / 1000)
         publish()
+        syncJob()
         scope.launch { writeConfig() }
+    }
+
+    /** 队列里有待扫包且深度补扫开着时，排一次 JobScheduler（只在充电+空闲时跑）；否则撤销。 */
+    @Synchronized
+    private fun syncJob() {
+        if (config.learnEnabled && config.deep && queue.isNotEmpty()) LearnJobScheduler.schedule(context)
+        else LearnJobScheduler.cancel(context)
     }
 
     @Synchronized
@@ -133,45 +147,26 @@ class LearnStore(private val context: Context) {
         if (!config.learnEnabled) return
         if ((!config.probe && !force) || pkg.isBlank() || hits.isEmpty()) return
         val nowSec = System.currentTimeMillis() / 1000
-        val unique = LinkedHashMap<String, SdkEntry>()
+        val unique = LinkedHashMap<String, AdHit>()
         hits.forEach { e ->
-            val d = e.domain.lowercase()
-            if (!SdkCatalog.isValidDomain(d) || isProtected(d)) return@forEach
-            unique[d] = e
+            val d = e.domain.trim().trim('.').lowercase()
+            if (!SdkCatalog.isValidDomain(d) || LearnRules.isProtected(d)) return@forEach
+            unique[d] = AdHit(d, e.sdk, LearnRules.confidenceOf(source))
         }
         if (unique.isEmpty()) return
 
-        val next = ArrayList(candidates)
-        for ((domain, entry) in unique) {
-            val idx = next.indexOfFirst {
-                it.domain == domain && it.pkg == pkg && it.versionCode == versionCode
-            }
-            if (idx >= 0) {
-                val old = next[idx]
-                if (old.state == LearnCandidate.STATE_IGNORED) continue
-                val c = old.copy(
-                    sdk = entry.sdk,
-                    source = source,
-                    count = old.count + 1,
-                    lastSeenAt = nowSec,
-                    state = if (old.count + 1 >= CONFIRM_COUNT) LearnCandidate.STATE_CONFIRMED else old.state,
-                )
-                next[idx] = c
-                if (c.count >= CONFIRM_COUNT) addLearned(c)
-            } else {
-                val c = LearnCandidate(
-                    domain = domain,
-                    sdk = entry.sdk,
-                    pkg = pkg,
-                    versionCode = versionCode,
-                    source = source,
-                    count = 1,
-                    lastSeenAt = nowSec,
-                )
-                next += c
-            }
-        }
-        candidates = trimCandidates(next)
+        val (next, nextLearned) = LearnRules.applyHits(
+            candidates = candidates,
+            learned = learned,
+            hits = unique.values.toList(),
+            pkg = pkg,
+            versionCode = versionCode,
+            source = source,
+            nowSec = nowSec,
+            autoImport = config.autoImport,
+        )
+        candidates = next
+        learned = nextLearned
         lastLearnAt = nowSec
         publish()
         scope.launch {
@@ -191,6 +186,7 @@ class LearnStore(private val context: Context) {
             .takeLast(QUEUE_LIMIT)
         publish()
         scope.launch { writeQueue() }
+        syncJob()
     }
 
     @Synchronized
@@ -288,7 +284,7 @@ class LearnStore(private val context: Context) {
 
     private fun addLearned(c: LearnCandidate, force: Boolean = false) {
         if (!force && !config.autoImport) return
-        if (isProtected(c.domain)) return
+        if (LearnRules.isProtected(c.domain)) return
         val item = LearnedDomain(
             domain = c.domain,
             sdk = c.sdk,
@@ -302,15 +298,7 @@ class LearnStore(private val context: Context) {
             updatedAt = System.currentTimeMillis() / 1000,
         )
         val rest = learned.filterNot { it.domain == item.domain && it.pkg == item.pkg }
-        learned = (rest + item).sortedByDescending { it.updatedAt }.take(LEARNED_LIMIT)
-    }
-
-    private fun trimCandidates(list: List<LearnCandidate>): List<LearnCandidate> {
-        val live = list.filter { it.state != LearnCandidate.STATE_IGNORED }
-            .sortedByDescending { it.lastSeenAt }
-            .take(CANDIDATE_LIMIT)
-        val ignored = list.filter { it.state == LearnCandidate.STATE_IGNORED }.takeLast(50)
-        return (live + ignored).sortedByDescending { it.lastSeenAt }
+        learned = (rest + item).sortedByDescending { it.updatedAt }.take(LearnRules.LEARNED_LIMIT)
     }
 
     private fun reloadFromDisk() {
@@ -318,7 +306,9 @@ class LearnStore(private val context: Context) {
         candidates = runCatching { LearnTsv.decodeCandidates(candidatesFile.readText()) }.getOrElse { emptyList() }
         learned = runCatching { LearnTsv.decodeLearned(learnedFile.readText()) }.getOrElse { emptyList() }
         queue = runCatching { LearnTsv.decodeQueue(queueFile.readText()) }.getOrElse { emptyList() }
+        deepLast = runCatching { LearnRules.decodeDeepLast(File(dir, "deep_last.tsv").readText()) }.getOrElse { DeepLast() }
         module = readModuleStatus()
+        syncJob()
     }
 
     private fun ensureDefaultConfig() {
@@ -333,9 +323,9 @@ class LearnStore(private val context: Context) {
             learnEnabled = o.optBoolean("learnEnabled", true),
             diag = o.optBoolean("diag", true),
             probe = o.optBoolean("probe", true),
-            deep = o.optBoolean("deep", false),
+            deep = o.optBoolean("deep", true),
             autoImport = o.optBoolean("autoImport", true),
-            autoApply = o.optBoolean("autoApply", false),
+            autoApply = o.optBoolean("autoApply", true),
             deepMaxPerDay = o.optInt("deepMaxPerDay", 1),
             thermalLimit = o.optInt("thermalLimit", 2),
             updatedAt = o.optLong("updatedAt", 0L),
@@ -377,7 +367,7 @@ class LearnStore(private val context: Context) {
             newCount = o.optInt("newCount", 0),
             totalLearned = o.optInt("totalLearned", 0),
             mounted = o.optBoolean("mounted", false),
-            autoApply = o.optBoolean("autoApply", false),
+            autoApply = o.optBoolean("autoApply", true),
             rules = o.optInt("rules", 0),
             error = err,
         )
@@ -406,6 +396,10 @@ class LearnStore(private val context: Context) {
             .put("learned", snapshot.learned.size)
             .put("lastLearnAt", snapshot.lastLearnAt)
             .put("lastScanAt", snapshot.lastScanAt)
+            .put("deepAt", snapshot.deepAt)
+            .put("deepPkg", snapshot.deepPkg)
+            .put("deepHits", snapshot.deepHits)
+            .put("deepResult", snapshot.deepResult)
             .put("lastRequestNonce", lastRequestNonce)
             .put("lastRequestAt", lastRequestAt)
             .put("lastRequestResult", lastRequestResult)
@@ -424,6 +418,10 @@ class LearnStore(private val context: Context) {
             module = module,
             lastLearnAt = lastLearnAt,
             lastScanAt = lastScanAt,
+            deepAt = deepLast.at,
+            deepPkg = deepLast.pkg,
+            deepHits = deepLast.hits,
+            deepResult = deepLast.result,
             thermal = thermalStatus(),
             battery = batteryPercent(),
             error = lastError,
@@ -476,24 +474,11 @@ class LearnStore(private val context: Context) {
         }.onFailure { lastError = it.message.orEmpty() }
     }
 
-    private fun isProtected(domain: String): Boolean {
-        val d = domain.lowercase()
-        return PROTECTED.any { d == it || d.endsWith(".$it") }
-    }
-
     companion object {
-        private const val CONFIRM_COUNT = 2
-        private const val CANDIDATE_LIMIT = 2000
-        private const val LEARNED_LIMIT = 2000
-        private const val QUEUE_LIMIT = 50
+        private const val QUEUE_LIMIT = LearnRules.QUEUE_LIMIT
         private const val STATUS_INTERVAL_MS = 5_000L
         private const val SENSOR_CACHE_MS = 30_000L
         private const val KEY_LAST_NONCE = "last_nonce"
 
-        private val PROTECTED = listOf(
-            "qq.com", "baidu.com", "alibaba.com", "alipay.com", "taobao.com", "tmob.com",
-            "jd.com", "weibo.com", "weixin.qq.com", "tencent.com", "bytedance.com",
-            "kuaishou.com", "google.com", "apple.com", "microsoft.com",
-        )
     }
 }

@@ -18,7 +18,10 @@ fi
 say "- 正在安装「姚广孝 · 跳过」"
 if pm install -r -d "$SKIP_APK" >/dev/null 2>&1; then
   mkdir -p "$MODPATH/state" 2>/dev/null
-  echo "20" > "$MODPATH/state/app.ver" 2>/dev/null
+  # 与 service.sh 的 APP_VER 对齐，避免装完模块后开机又重复装一次
+  appv=$(sed -n 's/^APP_VER=//p' "$MODPATH/service.sh" 2>/dev/null | head -1 | tr -dc '0-9')
+  [ -n "$appv" ] || appv=25
+  echo "$appv" > "$MODPATH/state/app.ver" 2>/dev/null
   say "- 已安装，去「无障碍」里开启它即可生效"
 else
   say "! 安装失败，开机后 service.sh 会再试一次"

@@ -3,6 +3,10 @@
 > 去广告 · 跳广告 · 杀掉一切广告
 > 基于 KernelSU 4.2.0 的 hosts 规则拦截模块，仅供学习参考。
 
+## v1.9.8 / APK 0.4.7-m23（2026-12-27）
+
+自动学习补齐最后一段：**低功耗后台学习 → 广告检测/标注 → 自动写进规则**。L2 深度补扫正式接通：L0/L1 没认出的包进队列，JobScheduler 只在「充电 + 熄屏空闲 + 电量不低 + 无网络」时拉起独立 `:learner` 进程（不初始化主进程存储/监听/心跳，`SkipperApp` 直接跳过），单次最多扫 1 个包、≤24MB dex、≤10 秒、最低线程优先级，电量 <30% 延后、温度 ≥MODERATE 放弃、每天最多 1 个；纯 Kotlin 流式扫 `classes*.dex` 字符串，末尾不完整域名片段留到下一块，跨块不漏也不产生假域名。检测到的广告域名用 `assets/learn/ad_brands.tsv`（57 个品牌 token）与 `sdk_domains.tsv` 按标签边界标注 SDK（穿山甲/Google Ads/优量汇/阿里妈妈/快手联盟等），确认规则统一为「累计 ≥2 次 / ≥2 个 App / ≥2 个版本」，主进程与 `:learner` 共用 `LearnRules`。APK 学习中心新增深度补扫开关、上次补扫结果（包/结果/标注条数/时间）与中文 SDK/来源标注。模块侧：`service.sh` 开机导入后起 600 秒一次的后台循环，只 `stat` 一次 `learned.tsv` 的「修改时间:大小」，有变化才 `import-learn`；自动写入改为默认开（`learn_auto_on`，`ygb learn-auto-off` 写 `state/learn_auto_off` 可关），导入后直接重建并挂载 hosts。APK 升到 0.4.7-m23 / versionCode 25，`service.sh` 的 `APP_VER` 对齐 25 并同步内置 APK。详见 `docs/SKIPPER-M23-AUTO-LEARN-BG.md`。
+
 ## v1.9.7 / APK 0.4.6-m22（2026-12-25）
 
 新增「每日温馨提示」：WebUI 页脚上方与 APK 首页头部下方各加一张温馨提示卡，共 31 句原创文案，语气走温和慢悠悠的老爷爷碎碎念路数（不署名、不假托真人）。两端同一份文案、同一套取模算法（本地日期 epochDay % 31），同一天显示同一句，每过一天自动换下一句，31 天循环；WebUI 在 6 秒自动刷新里顺带按日期键重算，页面常驻跨零点也会换；APK 卡内定时到下一个本地零点自动换句。APK 升到 0.4.6-m22 / versionCode 24，`service.sh` 的 `APP_VER` 对齐 24 并同步内置 APK。详见 `docs/SKIPPER-M22-DAILY-TIP.md`。

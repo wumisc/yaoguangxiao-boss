@@ -38,15 +38,15 @@ EXPECT_RULES=$((BASE_N + BOOST_N))
 J(){ python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get(sys.argv[1],""))' "$1"; }
 
 echo "== 1. 版本与默认开关 =="
-eq "module.prop v1.9.7" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.9.7"
-eq "versionCode 10100" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10100"
+eq "module.prop v1.9.8" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.9.8"
+eq "versionCode 10101" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10101"
 Y build >/dev/null 2>&1
 S=$(Y ui-status)
 eq "默认学习总开关开" "$(printf '%s' "$S" | J learnEnabled)" "1"
 eq "默认诊断开" "$(printf '%s' "$S" | J diag)" "1"
 eq "默认探针开" "$(printf '%s' "$S" | J probe)" "1"
 eq "默认深度补扫开" "$(printf '%s' "$S" | J deep)" "1"
-eq "默认自动写入关" "$(printf '%s' "$S" | J learnAuto)" "0"
+eq "默认自动写入开" "$(printf '%s' "$S" | J learnAuto)" "1"
 eq "默认自动导入开" "$(printf '%s' "$S" | J importAuto)" "1"
 eq "默认 App 学习引擎未接入" "$(printf '%s' "$S" | J appReady)" "0"
 eq "联动协议 v2" "$(printf '%s' "$S" | J link)" "2"
@@ -64,10 +64,12 @@ S=$(Y ui-status); eq "开探针后 probe=1" "$(printf '%s' "$S" | J probe)" "1"
 eq "开探针不把 deep 带开" "$(printf '%s' "$S" | J deep)" "0"
 Y learn-deep-on >/dev/null
 S=$(Y ui-status); eq "开深度后 deep=1" "$(printf '%s' "$S" | J deep)" "1"
-Y learn-auto-on >/dev/null
-S=$(Y ui-status); eq "自动写入开" "$(printf '%s' "$S" | J learnAuto)" "1"
 Y learn-auto-off >/dev/null
 eq "自动写入关" "$(printf '%s' "$(Y ui-status)" | J learnAuto)" "0"
+chk "关闭写入留下 learn_auto_off 标记" "[ -f '$MOD/state/learn_auto_off' ]"
+Y learn-auto-on >/dev/null
+S=$(Y ui-status); eq "自动写入开" "$(printf '%s' "$S" | J learnAuto)" "1"
+chk "重新打开写入移除 off 标记" "[ ! -f '$MOD/state/learn_auto_off' ]"
 
 echo "== 3. learn-mode 兼容映射 =="
 Y learn-mode off >/dev/null
@@ -161,12 +163,13 @@ OUT=$(APP_LEARN_DIR="$APPDIR" Y import-learn)
 chk "二次导入幂等" "printf '%s' '$OUT' | grep -q '新增 0 条'"
 eq "二次导入后仍 2 条" "$(printf '%s' "$(Y ui-status)" | J learned)" "2"
 chk "导入时间已落盘" "[ -s '$MOD/state/last_import' ]"
+chk "自动写入默认开：导入即重建 hosts 规则" "grep -q ' ok.example.com$' '$MOD/build/hosts'"
 chk "module_status.json 已回写" "[ -s '$APPDIR/module_status.json' ]"
 eq "module_status totalLearned=2" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["totalLearned"])' "$APPDIR/module_status.json")" "2"
 eq "module_status newCount=0" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["newCount"])' "$APPDIR/module_status.json")" "0"
 eq "module_status ok=true" "$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["ok"]).lower())' "$APPDIR/module_status.json")" "true"
 eq "module_status link=2" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["link"])' "$APPDIR/module_status.json")" "2"
-eq "module_status autoApply=false" "$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["autoApply"]).lower())' "$APPDIR/module_status.json")" "false"
+eq "module_status autoApply=true" "$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["autoApply"]).lower())' "$APPDIR/module_status.json")" "true"
 
 echo "== 5. 旧 adwatch 必须停用 =="
 OUT=$(MODDIR="$MOD" /bin/sh "$MOD/bin/adwatch" 2>&1); RC=$?
@@ -175,11 +178,17 @@ chk "提示已停用" "printf '%s' '$OUT' | grep -q '已停用'"
 chk "不会写 adwatch.pid" "[ ! -f '$MOD/state/adwatch.pid' ]"
 chk "service.sh 不再启动 adwatch" "! grep -q 'start_adwatch' '$MOD/service.sh'"
 chk "service.sh 守护用 mounted" "grep -q 'ygb\" mounted' '$MOD/service.sh'"
+chk "service.sh 有后台自动入库循环" "grep -q 'learn_import_loop' '$MOD/service.sh'"
+chk "自动入库用 stat 签名避免空转" "grep -q 'learn.import.sig' '$MOD/service.sh'"
+chk "service.sh 不再调用 dumpsys" "! grep -v '^[[:space:]]*#' '$MOD/service.sh' | grep -q 'dumpsys'"
 
 echo "== 6. m12 联动文件 =="
 chk "learn_config.json 已同步" "[ -s '$APPDIR/learn_config.json' ]"
 eq "learn_config deep=1" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["deep"])' "$APPDIR/learn_config.json")" "True"
 eq "learn_config autoImport=1" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["autoImport"])' "$APPDIR/learn_config.json")" "True"
+eq "learn_config 默认 autoApply=1" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["autoApply"])' "$APPDIR/learn_config.json")" "True"
+Y learn-auto-off >/dev/null
+eq "learn-auto-off 写 autoApply=false" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["autoApply"])' "$APPDIR/learn_config.json")" "False"
 Y learn-auto-on >/dev/null
 eq "learn_config autoApply=1" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["autoApply"])' "$APPDIR/learn_config.json")" "True"
 Y learn-now com.demo.app >/dev/null
@@ -189,7 +198,7 @@ eq "learn_request pkg" "$(python3 -c 'import json,sys; print(json.load(open(sys.
 echo "== 7. customize 版本种子 =="
 rm -f "$MOD/state/rules.ver"
 ( MODPATH="$MOD"; . "$MOD/customize.sh" >/dev/null 2>&1 )
-eq "rules.ver 已写入 10100" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10100"
+eq "rules.ver 已写入 10101" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10101"
 
 echo "== 8. 联动 v2：心跳 / 请求 / 失败回写 =="
 cat > "$APPDIR/status.json" <<'EOF'

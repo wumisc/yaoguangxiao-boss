@@ -320,6 +320,13 @@ import_on() {
   return 0
 }
 
+# 自动写入：v1.9.8 起默认开（学习到的确认域名自动并入 learned.txt 并重建 hosts）；
+# 只有显式执行 learn-auto-off（写入 state/learn_auto_off）才关闭。
+learn_auto_on() {
+  [ -f "$MODDIR/state/learn_auto_off" ] && return 1
+  return 0
+}
+
 state_on() {
   [ -f "$FLAG_OFF" ] && echo "off" || echo "on"
 }
@@ -346,7 +353,7 @@ do_status() {
   echo "姚广孝诊断: $(diag_enabled && echo '开' || echo '关')"
   echo "探针: $(probe_on && echo '开' || echo '关')"
   echo "深度补扫: $(deep_on && echo '开（仅充电+熄屏+空闲）' || echo '关')"
-  echo "自动写入: $( [ -f "$MODDIR/state/learn_auto" ] && echo '开' || echo '关（只收集）' )"
+  echo "自动写入: $(learn_auto_on && echo '开' || echo '关（只收集）')"
   echo "App 学习引擎: $( [ -f "$APP_STATUS" ] && echo '就绪' || echo '未接入' )"
   if [ -f "$APP_STATUS" ]; then
     appat=$(stat -c %Y "$APP_STATUS" 2>/dev/null || echo 0)
@@ -374,7 +381,7 @@ do_ui_status() {
   fi
   learned=$(count_valid "$LEARNED_LIST")
   cand=$(count_cand)
-  auto=$( [ -f "$MODDIR/state/learn_auto" ] && echo 1 || echo 0 )
+  auto=$(learn_auto_on && echo 1 || echo 0)
   learnenabled=$(learn_enabled && echo 1 || echo 0)
   diag=$(config_bool diag true)
   [ "$diag" = false ] && diag=0 || diag=1
@@ -706,7 +713,7 @@ write_learn_config() {
   probe=$(probe_on && echo true || echo false)
   deep=$(deep_on && echo true || echo false)
   auto_import=$(import_on && echo true || echo false)
-  auto_apply=$([ -f "$MODDIR/state/learn_auto" ] && echo true || echo false)
+  auto_apply=$(learn_auto_on && echo true || echo false)
   if [ -f "$LEARN_MASTER_FILE" ]; then
     cfg_learn=$([ "$(learn_master_value)" = 1 ] && echo true || echo false)
   else
@@ -734,7 +741,7 @@ write_module_status() {
   mounted=false
   is_mounted && mounted=true
   auto=false
-  [ -f "$MODDIR/state/learn_auto" ] && auto=true
+  learn_auto_on && auto=true
   modver=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -1)
   [ -n "$modver" ] || modver=unknown
   now=$(date +%s 2>/dev/null || echo 0)
@@ -830,7 +837,7 @@ do_import_learn() {
   fi
 
   applied=0
-  if [ "$force_apply" = "apply" ] || [ -f "$MODDIR/state/learn_auto" ]; then
+  if [ "$force_apply" = "apply" ] || learn_auto_on; then
     if [ ! -f "$FLAG_OFF" ]; then
       build_hosts && mount_hosts && applied=1
     fi
@@ -1078,12 +1085,12 @@ case "$1" in
                set_config_bool diag true && echo "OK 姚广孝诊断已开" ;;
   diag-off)
                set_config_bool diag false && echo "OK 姚广孝诊断已关（诊断卡只显示关闭状态）" ;;
-  learn-auto-on)  mkdir -p "$MODDIR/state"; : > "$MODDIR/state/learn_auto"
+  learn-auto-on)  mkdir -p "$MODDIR/state"; rm -f "$MODDIR/state/learn_auto_off"; : > "$MODDIR/state/learn_auto"
                write_learn_config
-               echo "OK 自动写入已开：确认的域名会直接进 hosts" ;;
-  learn-auto-off) rm -f "$MODDIR/state/learn_auto"
+               echo "OK 自动写入已开：确认的域名会直接并入 learned.txt 并重建 hosts" ;;
+  learn-auto-off) rm -f "$MODDIR/state/learn_auto"; mkdir -p "$MODDIR/state"; : > "$MODDIR/state/learn_auto_off"
                write_learn_config
-               echo "OK 自动写入已关（只收集，推荐）" ;;
+               echo "OK 自动写入已关（只收集，不重建 hosts）" ;;
   learn-probe-on)  [ -f "$FLAG_LEGACY_OFF" ] && touch "$FLAG_DEEP_OFF"
                rm -f "$FLAG_PROBE_OFF" "$FLAG_LEGACY_OFF"
                write_learn_config
@@ -1110,7 +1117,7 @@ case "$1" in
                  manual)   rm -f "$FLAG_PROBE_OFF" "$FLAG_LEGACY_OFF"; touch "$FLAG_DEEP_OFF"; echo "OK 仅手动学习" ;;
                  charging) rm -f "$FLAG_PROBE_OFF" "$FLAG_DEEP_OFF" "$FLAG_LEGACY_OFF"; echo "OK 探针开 + 深度补扫仅充电空闲" ;;
                  always)   rm -f "$FLAG_PROBE_OFF" "$FLAG_DEEP_OFF" "$FLAG_LEGACY_OFF"; echo "OK 探针 + 深度补扫开（补扫仍受 JobScheduler/温度约束）" ;;
-                 "")       echo "探针: $(probe_on && echo 开 || echo 关)  深度补扫: $(deep_on && echo 开 || echo 关)  自动写入: $( [ -f "$MODDIR/state/learn_auto" ] && echo 开 || echo 关)" ;;
+                 "")       echo "探针: $(probe_on && echo 开 || echo 关)  深度补扫: $(deep_on && echo 开 || echo 关)  自动写入: $(learn_auto_on && echo 开 || echo 关)" ;;
                  *)        echo "ERR 用法: ygb learn-mode off|manual|charging|always" ;;
                esac
                write_learn_config ;;

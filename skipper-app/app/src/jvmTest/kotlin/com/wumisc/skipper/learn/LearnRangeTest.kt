@@ -71,14 +71,14 @@ class LearnRangeTest {
     }
 
     @Test
-    fun `默认配置并不自动开深度补扫`() {
+    fun `默认配置开启探针与深度补扫并自动入库`() {
         val c = LearnConfig()
         assertTrue(c.learnEnabled)
         assertTrue(c.diag)
         assertTrue(c.probe)
         assertTrue(c.autoImport)
-        assertFalse(c.autoApply)
-        assertFalse(c.deep)
+        assertTrue(c.autoApply)
+        assertTrue(c.deep)
     }
 
     @Test

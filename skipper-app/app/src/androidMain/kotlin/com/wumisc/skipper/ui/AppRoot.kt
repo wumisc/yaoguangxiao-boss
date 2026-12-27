@@ -303,6 +303,7 @@ private fun LearnRoute(onBack: () -> Unit) {
         onRemoveLearned = { graph.learn.removeLearned(it) },
         onSetProbe = { graph.learn.setProbe(it) },
         onSetAutoImport = { graph.learn.setAutoImport(it) },
+        onSetDeep = { graph.learn.setDeep(it) },
         onSetLearnEnabled = { graph.learn.setLearnEnabled(it) },
         onSetDiag = { on ->
             graph.learn.setDiag(on)

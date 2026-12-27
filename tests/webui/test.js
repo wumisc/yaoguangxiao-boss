@@ -85,7 +85,7 @@ function fakeYgb(state) {
       schema: 2, link: 2, state: state.on, mounted: state.on === 'on' ? 'yes' : 'no',
       rules: state.on === 'on' ? state.rules : 0, base: state.base,
       boost: state.on === 'on' ? state.boost : 0, boostOn: state.boostOn,
-      custom: 0, white: 97, learned: 3, cand: 2, learnAuto: 0,
+      custom: 0, white: 97, learned: 3, cand: 2, learnAuto: state.learnAuto === undefined ? 1 : state.learnAuto,
       learnEnabled: state.learnEnabled === undefined ? 1 : (state.learnEnabled ? 1 : 0),
       diag: state.diag === undefined ? 1 : (state.diag ? 1 : 0),
       probe: state.probe === undefined ? 1 : state.probe,
@@ -444,6 +444,21 @@ function fakeYgb(state) {
     const ctxD = mk(2027, 0, 1, 0);
     await sleep(900);
     eq('S18 跨年也有文案', ctxD.els.dailyTip.textContent.length >= 10, 'true');
+  }
+
+  // 场景 19：学习卡显示深度补扫与自动写入状态（v1.9.8 默认都开）
+  {
+    const mk = (st) => makeEnv((cmds) => ({
+      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+    }));
+    const on = mk({ on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, deep: 1, learnAuto: 1 });
+    await sleep(300);
+    eq('S19 默认提示含深度补扫开', on.els.learnHint.textContent.indexOf('深度补扫 开') >= 0, 'true');
+    eq('S19 默认提示含自动写入开', on.els.learnHint.textContent.indexOf('自动写入 开') >= 0, 'true');
+    const off = mk({ on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, deep: 0, learnAuto: 0 });
+    await sleep(300);
+    eq('S19 关闭后提示含深度补扫关', off.els.learnHint.textContent.indexOf('深度补扫 关') >= 0, 'true');
+    eq('S19 关闭后提示含自动写入关', off.els.learnHint.textContent.indexOf('自动写入 关') >= 0, 'true');
   }
 
   console.log('\n==== WebUI 结果: PASS=' + pass + ' FAIL=' + fail + ' ====');

@@ -55,6 +55,7 @@ fun LearnCenterScreen(
     onRemoveLearned: (LearnedDomain) -> Unit,
     onSetProbe: (Boolean) -> Unit,
     onSetAutoImport: (Boolean) -> Unit,
+    onSetDeep: (Boolean) -> Unit,
     onSetLearnEnabled: (Boolean) -> Unit,
     onSetDiag: (Boolean) -> Unit,
     onRefresh: () -> Unit,
@@ -90,7 +91,7 @@ fun LearnCenterScreen(
         Spacer(Modifier.height(4.dp))
         Text(
             if (state.config.learnEnabled) {
-                "只读类名/清单，不读正文、不读 dex、不联网。命中两次才确认。"
+                "只读类名/清单/APK 字符串，不读正文、不联网。命中两次或跨 App 才确认。"
             } else {
                 "总开关已关：探针、手动学习和模块导入都暂停，已有规则不受影响。"
             },
@@ -167,20 +168,14 @@ fun LearnCenterScreen(
             HairLine()
             SettingRow(
                 title = "自动交给模块",
-                subtitle = "确认的域名写进 learned.tsv；模块仍需导入",
+                subtitle = "确认的域名写进 learned.tsv；模块后台自动并入规则",
                 trailing = { Switch(checked = state.config.autoImport, onCheckedChange = onSetAutoImport) },
             )
             HairLine()
             SettingRow(
                 title = "深度补扫",
-                subtitle = "L2 需要充电 + 熄屏 + 空闲；m12-B 才接入，这次不读 dex",
-                trailing = {
-                    Text(
-                        if (state.config.deep) "已开（待接入）" else "关",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = secondaryTextColor(),
-                    )
-                },
+                subtitle = "充电 + 熄屏 + 空闲时后台扫队列 APK 字符串；每天最多 1 个",
+                trailing = { Switch(checked = state.config.deep, onCheckedChange = onSetDeep) },
             )
         }
 
@@ -200,6 +195,15 @@ fun LearnCenterScreen(
                 style = MiuixTheme.textStyles.footnote2,
                 color = secondaryTextColor(),
             )
+            if (state.deepAt > 0) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "深度补扫 ${friendlyName(state.deepPkg)} · ${deepResultLabel(state.deepResult)}" +
+                        " · 标注 ${state.deepHits} 条 · ${formatClock(state.deepAt * 1000)}",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = secondaryTextColor(),
+                )
+            }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionButton("学习当前 App", primary = true, enabled = state.config.learnEnabled) {
@@ -274,7 +278,7 @@ fun LearnCenterScreen(
 
         Spacer(Modifier.height(20.dp))
         Text(
-            "说明：学习结果只写 App 私有目录。模块导入前还会过保护域、白名单、通配和裸域名；默认不自动写 hosts。",
+            "说明：学习结果只写 App 私有目录。模块导入前还会过保护域、白名单、通配和裸域名；确认后的域名由模块后台自动并入 learned.txt 并重建 hosts（ygb learn-auto-off 可关）。",
             style = MiuixTheme.textStyles.footnote2,
             color = secondaryTextColor(),
         )
@@ -294,7 +298,7 @@ private fun CandidateRow(
             Text(c.domain, style = MiuixTheme.textStyles.body1, color = onSurfaceColor())
             Spacer(Modifier.height(2.dp))
             Text(
-                "${c.sdk} · ${friendlyName(c.pkg)} · ${c.count}/2 · ${c.source}",
+                "${sdkLabel(c.sdk)} · ${friendlyName(c.pkg)} · 命中 ${c.count}/2 · ${sourceLabel(c.source)}",
                 style = MiuixTheme.textStyles.footnote2,
                 color = secondaryTextColor(),
             )
@@ -316,7 +320,7 @@ private fun LearnedRow(item: LearnedDomain, onRemove: () -> Unit) {
             Text(item.domain, style = MiuixTheme.textStyles.body1, color = onSurfaceColor())
             Spacer(Modifier.height(2.dp))
             Text(
-                "${item.sdk} · ${friendlyName(item.pkg)} · ${item.source}",
+                "${sdkLabel(item.sdk)} · ${friendlyName(item.pkg)} · ${sourceLabel(item.source)}",
                 style = MiuixTheme.textStyles.footnote2,
                 color = secondaryTextColor(),
             )
@@ -353,4 +357,56 @@ private fun ActionButton(label: String, primary: Boolean = false, enabled: Boole
             fontWeight = if (primary && enabled) FontWeight.Medium else FontWeight.Normal,
         )
     }
+}
+
+
+/** 学习来源的用户可读标注。 */
+private fun sourceLabel(source: String): String = when (source) {
+    "ui" -> "界面探针"
+    "manifest" -> "清单探针"
+    "dex" -> "深度补扫"
+    "manual" -> "手动确认"
+    else -> source.ifBlank { "未知" }
+}
+
+/** 广告 SDK 的中文标注（保留原 SDK 名，方便对照 sdk_domains.tsv）。 */
+private fun sdkLabel(sdk: String): String {
+    val name = when (sdk) {
+        "pangle" -> "穿山甲"
+        "google-ads", "admob" -> "Google Ads"
+        "tencent-ads" -> "优量汇"
+        "alibaba-ads" -> "阿里妈妈"
+        "kuaishou-ads" -> "快手联盟"
+        "applovin" -> "AppLovin"
+        "unity-ads" -> "Unity Ads"
+        "ironsource" -> "ironSource"
+        "vungle" -> "Vungle"
+        "mintegral" -> "Mintegral"
+        "mbridge" -> "Mintegral Bridge"
+        "sigmob" -> "Sigmob"
+        "umeng" -> "友盟"
+        "appsflyer" -> "AppsFlyer"
+        "adjust" -> "Adjust"
+        "amazon-ads" -> "Amazon Ads"
+        "huawei-ads" -> "华为广告"
+        "meta" -> "Meta"
+        "chartboost" -> "Chartboost"
+        "tapjoy" -> "Tapjoy"
+        "inmobi" -> "InMobi"
+        "adcolony" -> "AdColony"
+        else -> ""
+    }
+    return when {
+        name.isEmpty() -> sdk.ifBlank { "未知 SDK" }
+        name.equals(sdk, ignoreCase = true) -> name
+        else -> "$name（$sdk）"
+    }
+}
+
+private fun deepResultLabel(result: String): String = when (result) {
+    "ok" -> "完成"
+    "partial" -> "达到预算上限"
+    "thermal" -> "温度高已暂停"
+    "no-apk" -> "读不到 APK"
+    else -> result.ifBlank { "未开始" }
 }

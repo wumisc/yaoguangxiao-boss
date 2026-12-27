@@ -1,6 +1,6 @@
 id=yaoguangxiao_boss
 name=姚广孝 BOSS
-version=v1.9.7
-versionCode=10100
+version=v1.9.8
+versionCode=10101
 author=DoubaoWork
-description=去广告·跳广告，hosts 规则共 21901 条（精选 251 + 增强 21650）。v1.9.7 新增每日温馨提示：按本地日期每天换一句，语气像老爷爷的温和碎碎念，WebUI 与 APK 首页同文案同步轮换（共 31 句，原创文案），跨零点自动更新。内置 APK 0.4.6-m22。KSU 4.2.0。仅供学习参考。
+description=去广告·跳广告，hosts 规则共 21901 条（精选 251 + 增强 21650）。v1.9.8 自动学习增强：充电+熄屏空闲时后台低功耗补扫队列 APK 字符串，检出广告域名并标注 SDK（穿山甲/Google Ads/优量汇等），确认后自动并入 learned.txt 并重建 hosts（每轮仅 1 个包、24MB/10s 预算、每日配额与温控闸门）。内置 APK 0.4.7-m23。KSU 4.2.0。仅供学习参考。

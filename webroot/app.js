@@ -241,7 +241,7 @@
   /* ---------------- 渲染 ---------------- */
   var state = {
     on: false, mounted: false, boostOn: true, loaded: false,
-    base: 0, boost: 0, learned: 0, cand: 0, learnAuto: false,
+    base: 0, boost: 0, learned: 0, cand: 0, learnAuto: true,
     learnEnabled: true, diag: true,
     probe: true, deep: true, importAuto: true, appReady: false, appRunning: false,
     appFresh: false, appAge: 0, appVersion: '',
@@ -404,6 +404,8 @@
         '总开关 ' + (state.learnEnabled ? '开' : '关') +
         ' · 已确认 ' + state.learned + ' 条 · 候选 ' + state.cand +
         ' · 队列 ' + state.queue +
+        ' · 深度补扫 ' + (state.deep ? '开' : '关') +
+        ' · 自动写入 ' + (state.learnAuto ? '开' : '关') +
         ' · App 学习引擎 ' + (state.appReady ? '就绪' : (state.appRunning ? '等待心跳' : '未接入')) +
         ' · 心跳 ' + heart +
         (state.reqPending ? ' · 请求待 App 处理' : '') +

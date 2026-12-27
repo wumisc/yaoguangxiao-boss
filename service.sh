@@ -7,7 +7,7 @@ if [ -f "$MODDIR/disable" ]; then exit 0; fi
 # ---------- 内置「跳过」App：开机确保已安装 / 已更新 ----------
 APP_ID=com.wumisc.skipper
 APP_APK="$MODDIR/apk/yaoguangxiao-skip.apk"
-APP_VER=24
+APP_VER=25
 install_skip_app() {
   [ -f "$APP_APK" ] || return 0
   command -v pm >/dev/null 2>&1 || return 0
@@ -57,10 +57,36 @@ maybe_update() {
 
 maybe_update
 
-# App 学习结果：开机只导入一次，不扫描；App 还没产出时静默跳过。
+# App 学习结果：开机先导入一次；之后由一个极轻的后台循环盯着 learned.tsv 的「修改时间:大小」，
+# 只有变了才调用 import-learn（自动写入开着时 import 内会重建并挂载 hosts）。
+# 循环每 600 秒才 stat 一个文件：不调 dumpsys、不读前台、不扫 APK、不持 wakelock。
+APP_LEARN_DIR="${APP_LEARN_DIR:-/data/data/com.wumisc.skipper/files/learn}"
+LEARNED_SRC="$APP_LEARN_DIR/learned.tsv"
+learn_sig() {
+  stat -c '%Y:%s' "$LEARNED_SRC" 2>/dev/null | tr -dc '0-9:'
+}
 if [ ! -f "$MODDIR/state/learn_import_off" ]; then
   MODDIR="$MODDIR" /system/bin/sh "$MODDIR/bin/ygb" import-learn >/dev/null 2>&1
+  sig=$(learn_sig)
+  [ -n "$sig" ] && printf '%s\n' "$sig" > "$MODDIR/state/learn.import.sig" 2>/dev/null
 fi
+
+learn_import_loop() {
+  while :; do
+    sleep 600
+    [ -f "$MODDIR/disable" ] && exit 0
+    [ -f "$MODDIR/state/learn_import_off" ] && continue
+    sig=$(learn_sig)
+    [ -n "$sig" ] || continue
+    last=$(cat "$MODDIR/state/learn.import.sig" 2>/dev/null)
+    [ "$sig" = "$last" ] && continue
+    if MODDIR="$MODDIR" /system/bin/sh "$MODDIR/bin/ygb" import-learn >/dev/null 2>&1; then
+      printf '%s\n' "$sig" > "$MODDIR/state/learn.import.sig" 2>/dev/null
+    fi
+  done
+}
+# 拦截总开关关闭时也继续后台学习入库（只写规则不挂载），模块被禁用才退出
+learn_import_loop &
 
 # 用户手动暂停 -> 只停拦截，App 仍然可用
 if [ -f "$MODDIR/state/off" ]; then exit 0; fi

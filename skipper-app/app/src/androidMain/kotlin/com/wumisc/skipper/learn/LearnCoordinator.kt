@@ -163,6 +163,11 @@ class LearnCoordinator(
         store.setConfig(store.config().copy(autoImport = on))
     }
 
+    /** L2 深度补扫开关；打开时若队列非空会立刻排一次 JobScheduler。 */
+    fun setDeep(on: Boolean) {
+        store.setConfig(store.config().copy(deep = on))
+    }
+
     fun confirm(candidate: LearnCandidate) {
         store.confirm(candidate.domain, candidate.pkg, candidate.versionCode)
     }
@@ -185,6 +190,8 @@ class LearnCoordinator(
                         "learn_request.json" -> handlePendingRequest()
                         "learn_config.json" -> store.reloadConfig()
                         "module_status.json" -> store.reloadModuleStatus()
+                        // 后台 :learner 进程补扫完成后会写这几份文件；主进程还活着时及时重载
+                        "candidates.tsv", "learned.tsv", "queue.tsv", "deep_last.tsv" -> refresh()
                     }
                 }
             }

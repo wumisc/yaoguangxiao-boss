@@ -49,8 +49,8 @@ echo "== 3. 包体关键断言 =="
 if [ -x "$AAPT2" ] && [ -s "$APK" ]; then
   BADGING=$("$AAPT2" dump badging "$APK" 2>/dev/null | head -1)
   echo "  $BADGING"
-  if printf '%s' "$BADGING" | grep -q "versionCode='24'"; then ok "versionCode=24"; else no "versionCode=24"; fi
-  if printf '%s' "$BADGING" | grep -q "versionName='0.4.6-m22'"; then ok "versionName=0.4.6-m22"; else no "versionName=0.4.6-m22"; fi
+  if printf '%s' "$BADGING" | grep -q "versionCode='25'"; then ok "versionCode=25"; else no "versionCode=25"; fi
+  if printf '%s' "$BADGING" | grep -q "versionName='0.4.7-m23'"; then ok "versionName=0.4.7-m23"; else no "versionName=0.4.7-m23"; fi
   if "$AAPT2" dump badging "$APK" 2>/dev/null | grep -q "minSdkVersion:'33'"; then ok "minSdkVersion=33（液态玻璃库要求）"; else no "minSdkVersion=33（液态玻璃库要求）"; fi
   if printf '%s' "$BADGING" | grep -q "name='com.wumisc.skipper'"; then ok "包名 com.wumisc.skipper"; else no "包名 com.wumisc.skipper"; fi
   chk "未申请 INTERNET" "! \"$AAPT2\" dump badging '$APK' 2>/dev/null | grep -q 'android.permission.INTERNET'"
@@ -64,6 +64,13 @@ for f in $(unzip -Z1 "$APK" 2>/dev/null | grep -E '^res/[^/]+\.xml$'); do
   fi
 done
 chk "无障碍配置 isAccessibilityTool=true" "[ $XML_HIT -eq 1 ]"
+if [ -s "$APK" ]; then
+  MAN=$("$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml 2>/dev/null)
+  chk "声明 LearnJobService（JobScheduler 后台补扫）" "printf '%s' \"\$MAN\" | grep -q 'LearnJobService'"
+  chk "后台补扫绑定 BIND_JOB_SERVICE" "printf '%s' \"\$MAN\" | grep -q 'BIND_JOB_SERVICE'"
+  chk "后台补扫独立 :learner 进程" "printf '%s' \"\$MAN\" | grep -q ':learner'"
+  chk "JobScheduler 持久任务所需 RECEIVE_BOOT_COMPLETED" "printf '%s' \"\$MAN\" | grep -q 'RECEIVE_BOOT_COMPLETED'"
+fi
 
 echo
 echo "========== APK 冒烟: PASS=$PASS FAIL=$FAIL =========="

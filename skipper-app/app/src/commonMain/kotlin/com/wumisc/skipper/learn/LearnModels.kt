@@ -12,9 +12,11 @@ data class LearnConfig(
     /** 姚广孝诊断；关掉后不统计事件/节点/未命中原因，诊断卡只显示关闭状态。 */
     val diag: Boolean = true,
     val probe: Boolean = true,
-    val deep: Boolean = false,
+    /** L2 深度补扫：只在充电 + 熄屏 + 设备空闲时由 JobScheduler 触发，默认开。 */
+    val deep: Boolean = true,
     val autoImport: Boolean = true,
-    val autoApply: Boolean = false,
+    /** 确认后的域名是否允许模块自动并入规则并重建 hosts；新版本默认开，可用 learn-auto-off 关掉。 */
+    val autoApply: Boolean = true,
     val deepMaxPerDay: Int = 1,
     val thermalLimit: Int = 2,
     val updatedAt: Long = 0,
@@ -78,7 +80,7 @@ data class ModuleStatus(
     val newCount: Int = 0,
     val totalLearned: Int = 0,
     val mounted: Boolean = false,
-    val autoApply: Boolean = false,
+    val autoApply: Boolean = true,
     val rules: Int = 0,
     val error: String = "",
 )
@@ -95,6 +97,11 @@ data class LearnUiState(
     val module: ModuleStatus = ModuleStatus(),
     val lastLearnAt: Long = 0,
     val lastScanAt: Long = 0,
+    /** 后台深度补扫（L2）最近一次结果 */
+    val deepAt: Long = 0,
+    val deepPkg: String = "",
+    val deepHits: Int = 0,
+    val deepResult: String = "",
     val thermal: Int = 0,
     val battery: Int = 0,
     val error: String = "",

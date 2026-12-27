@@ -45,5 +45,5 @@ L0/L1 都没认出来的包进 `queue.tsv`（最多 50 条），由 App 立刻 `
 ## 五、版本与验证
 
 - 模块 `v1.9.8` / `10101`；APK `0.4.7-m23` / versionCode 25；`service.sh` `APP_VER=25` 并同步内置 `apk/yaoguangxiao-skip.apk`；`updates/manifest.txt` 已重生成（version=10101，三份列表 sha 不变）。
-- 回归：WebUI 77/77（新增 S19 深度补扫/自动写入提示）；模块 P0 93/93（新增默认自动写入、`learn_auto_off` 标记、导入即重建 hosts、后台入库循环静态断言）；JVM 67/67（新增 10 项：品牌边界标注、跨块流式扫描、跨 App/多次/跨版本确认、忽略不复活、保护域过滤、autoImport 关闭、DeepLast 往返、默认配置）；APK 冒烟 12+5/12+5（版本 25 / 0.4.7-m23 + LearnJobService / BIND_JOB_SERVICE / :learner / RECEIVE_BOOT_COMPLETED 断言）。
+- 回归：WebUI 77/77（新增 S19 深度补扫/自动写入提示）；模块 P0 93/93（新增默认自动写入、`learn_auto_off` 标记、导入即重建 hosts、后台入库循环静态断言）；JVM 67/67（新增 10 项：品牌边界标注、跨块流式扫描、跨 App/多次/跨版本确认、忽略不复活、保护域过滤、autoImport 关闭、DeepLast 往返、默认配置）；APK 冒烟 16/16（版本 25 / 0.4.7-m23 + LearnJobService / BIND_JOB_SERVICE / :learner / RECEIVE_BOOT_COMPLETED 断言）。
 - 边界：APK 进程读其他 App 的 APK 受厂商 SELinux 影响时，该包记为 `no-apk` 出队，不影响 L0/L1 与规则；L2 不联网、不上报。

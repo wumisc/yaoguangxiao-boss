@@ -52,7 +52,8 @@ function makeEnv(ksuFactory, shell, opts) {
   // 还原 index.html 的初始态：诊断条默认隐藏
   els.errorBar = makeEl('errorBar');
   els.errorBar._cls.add('hidden');
-  const ksuObj = ksuFactory(cmds, hist);
+  const holder = {};
+  const ksuObj = ksuFactory(cmds, hist, holder);
   const clipboard = [];
   const nav = (opts && opts.noClipboard) ? {} : { clipboard: { writeText(t) { clipboard.push(String(t)); return Promise.resolve(); } } };
   const ctx = {
@@ -65,6 +66,7 @@ function makeEnv(ksuFactory, shell, opts) {
   ctx.window.document = doc;
   ctx.window.ksu = ksuObj;
   ctx.ksu = ksuObj;
+  holder.ctx = ctx;
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx, { filename: 'app.js' });
   return ctx;
@@ -136,7 +138,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
     const ctx = makeEnv((cmds, hist) => ({
-      exec(cmd, cb) { cmds.push(cmd); hist.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); },
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); hist.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); },
       toast() {}
     }));
     await sleep(1400);
@@ -168,13 +170,13 @@ function fakeYgb(state) {
     eq('S1b 回退后候选上屏', ctx.els.learnList && ctx.els.learnList.children.length, '1');
   }
 
-  // 场景 2：Promise 式桥接（exec 带 cb 时不回调，只返回 Promise）
+  // 场景 2：Promise 式桥接（ksu.exec 返回 Promise，忽略多余参数）
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) return; return Promise.resolve(out); }
+      exec(cmd) { cmds.push(cmd); return Promise.resolve(fakeYgb(st)(cmd)); }
     }));
-    await sleep(3700);
+    await sleep(600);
     eq('S2 Promise 桥接 规则数上屏', ctx.els.stRules && ctx.els.stRules.textContent, '9432');
     eq('S2 Promise 桥接 状态胶囊', ctx.els.statePill && ctx.els.statePill.textContent, '拦截生效中');
   }
@@ -193,7 +195,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }));
     await sleep(1200);
     ctx.els.toggle.click();
@@ -218,7 +220,7 @@ function fakeYgb(state) {
   // 场景 5：脏数据
   {
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = /echo YGB_READY/.test(cmd) ? 'YGB_READY\n' : (/for d in/.test(cmd) ? 'YGB_DIR=/data/adb/modules/yaoguangxiao_boss\n' : 'NOT_JSON'); setTimeout(() => { if (cb) cb(0, out, ''); }, 10); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = /echo YGB_READY/.test(cmd) ? 'YGB_READY\n' : (/for d in/.test(cmd) ? 'YGB_DIR=/data/adb/modules/yaoguangxiao_boss\n' : 'NOT_JSON'); setTimeout(() => { cb(0, out, ''); }, 10); }
     }));
     await sleep(1500);
     const all = ctx.els.errorBar.children.map(c => c.textContent || '').join('\n');
@@ -230,7 +232,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, probe: 1, deep: 1, appReady: 1, queue: 2, lastImport: '2026-11-26 12:00:00' };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }));
     await sleep(1200);
     const INDEX = fs.readFileSync(path.join(path.dirname(APP), 'index.html'), 'utf8');
@@ -254,7 +256,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, appReady: 1, reqPending: 1 };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }));
     await sleep(1200);
     eq('S7 请求待处理时学习按钮禁用', ctx.els.learnNowBtn.disabled, 'true');
@@ -265,7 +267,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, appReady: 1 };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }));
     await sleep(1200);
     ctx.els.syncLearnBtn.click();
@@ -277,7 +279,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, appReady: 1, learnEnabled: false, diag: true };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }));
     await sleep(1200);
     eq('S9 总开关显示关', ctx.els.learnMasterToggle._cls.has('on'), 'false');
@@ -295,7 +297,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, appReady: 1, learnEnabled: true };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }));
     await sleep(1200);
     eq('S10 总开关显示开', ctx.els.learnMasterToggle._cls.has('on'), 'true');
@@ -321,7 +323,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }));
     await sleep(1400);
     const logBtn = ctx.document.querySelectorAll('[data-act]').filter(b => b.attrs['data-act'] === 'logs')[0];
@@ -335,7 +337,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }), undefined, { noClipboard: true });
     await sleep(1400);
     const logBtn = ctx.document.querySelectorAll('[data-act]').filter(b => b.attrs['data-act'] === 'logs')[0];
@@ -349,7 +351,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 400); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 400); }
     }));
     await sleep(1800);
     eq('S14 启动后总开关为开', ctx.els.toggle._cls.has('on'), 'true');
@@ -371,7 +373,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }));
     await sleep(1200);
     const firstLearn = ctx.els.learnList.children[0];
@@ -386,7 +388,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }));
     await sleep(1200);
     let writes = 0;
@@ -410,7 +412,7 @@ function fakeYgb(state) {
   {
     const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
     const ctx = makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }));
     await sleep(1300);
     eq('S17 桥接探测只发一次', ctx.cmds.filter(c => /YGB_READY/.test(c)).length, '1');
@@ -429,7 +431,7 @@ function fakeYgb(state) {
       };
     };
     const mk = (y, mo, d, hh) => makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }), undefined, { Date: fakeDateAt(y, mo, d, hh) });
     const ctxA = mk(2026, 11, 25, 9);
     await sleep(900);
@@ -449,7 +451,7 @@ function fakeYgb(state) {
   // 场景 19：学习卡显示深度补扫与自动写入状态（v1.9.8 默认都开）
   {
     const mk = (st) => makeEnv((cmds) => ({
-      exec(cmd, cb) { cmds.push(cmd); const out = fakeYgb(st)(cmd); if (cb) setTimeout(() => cb(0, out, ''), 10); return Promise.resolve(out); }
+      exec(cmd, cb) { if (typeof cb !== 'function') throw new TypeError('callback is not a function'); cmds.push(cmd); const out = fakeYgb(st)(cmd); setTimeout(() => cb(0, out, ''), 10); }
     }));
     const on = mk({ on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181, deep: 1, learnAuto: 1 });
     await sleep(300);
@@ -459,6 +461,74 @@ function fakeYgb(state) {
     await sleep(300);
     eq('S19 关闭后提示含深度补扫关', off.els.learnHint.textContent.indexOf('深度补扫 关') >= 0, 'true');
     eq('S19 关闭后提示含自动写入关', off.els.learnHint.textContent.indexOf('自动写入 关') >= 0, 'true');
+  }
+
+  // 场景 20：KernelSU 3.x（mui）桥接——ksu.exec(cmd, optsJson, callbackFuncName) 三参命名回调
+  // 真机特征：单参同步版只回最后一行；2 参传 JS 函数回调永远不来；只有三参命名回调可用。
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
+    let syncCalls = 0, fnCalls = 0, namedCalls = 0;
+    const ctx = makeEnv((cmds, hist, holder) => ({
+      exec(a, b, c) {
+        if (arguments.length === 1) {
+          syncCalls++;
+          cmds.push(a);
+          const lines = String(fakeYgb(st)(a)).replace(/\n+$/, '').split('\n');
+          return lines[lines.length - 1] || '';
+        }
+        if (typeof b === 'function') {
+          fnCalls++;
+          cmds.push(a);
+          return undefined;
+        }
+        namedCalls++;
+        cmds.push(a);
+        const out = fakeYgb(st)(a);
+        setTimeout(() => {
+          // 真机：管理器 evaluateJavascript("(function(){ try { <cbName>(code, stdout, stderr) } ... })()")
+          vm.runInContext("(function(){ try { " + c + "(0, " + JSON.stringify(out) + ", ''); } catch(e) { throw e; } })();", holder.ctx);
+        }, 15);
+        return undefined;
+      },
+      toast() {}
+    }));
+    await sleep(300);
+    eq('S20 mui 三参桥接 规则数上屏', ctx.els.stRules && ctx.els.stRules.textContent, '9432');
+    eq('S20 mui 三参桥接 状态胶囊', ctx.els.statePill && ctx.els.statePill.textContent, '拦截生效中');
+    eq('S20 mui 三参桥接 诊断条隐藏', ctx.els.errorBar._cls.has('hidden'), 'true');
+    eq('S20 未调用单参同步 exec', syncCalls, '0');
+    eq('S20 未走 2 参函数回调', fnCalls, '0');
+    eq('S20 启动只探测一次', ctx.cmds.filter(c => /YGB_READY/.test(c)).length, '1');
+    eq('S20 探测后紧接一次 bundle', ctx.cmds.filter(c => /__YGB_LIST__/.test(c)).length, '1');
+    eq('S20 候选列表完整上屏', ctx.els.learnList && ctx.els.learnList.children.length, '1');
+    const leftovers = Object.keys(ctx).filter(k => k.indexOf('__ygb_bridge_') === 0);
+    eq('S20 回调全局函数已清理', leftovers.length, '0');
+    ctx.els.toggle.click();
+    await sleep(300);
+    eq('S20 mui 桥接写命令下发 off', ctx.cmds.some(c => /ygb off$/.test(c.trim())), 'true');
+    eq('S20 mui 桥接关闭后胶囊', ctx.els.statePill.textContent, '已暂停');
+    eq('S20 写命令也走命名回调', namedCalls >= 4, 'true');
+    eq('S20 点击后仍未走单参同步', syncCalls, '0');
+  }
+
+  // 场景 21：只有同步单参 ksu.exec(cmd)（只回最后一行）的桥——不能被当成完整输出
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
+    let syncCalls = 0;
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd) {
+        syncCalls++;
+        cmds.push(cmd);
+        const lines = String(fakeYgb(st)(cmd)).replace(/\n+$/, '').split('\n');
+        return lines[lines.length - 1] || '';
+      }
+    }));
+    await sleep(600);
+    eq('S21 同步单行桥接 不冒充连接成功', ctx.els.errorBar._cls.has('hidden'), 'false');
+    eq('S21 同步单行桥接 状态胶囊失败', ctx.els.statePill && ctx.els.statePill.textContent, '连接失败');
+    eq('S21 未把最后一行当状态上屏', (ctx.els.stRules && ctx.els.stRules.textContent) || '', '');
+    const all = ctx.els.errorBar.children.map(x => x.textContent || '').join('\n');
+    eq('S21 诊断说明无可用桥接', all.indexOf('所有桥接方式均不可用') >= 0, 'true');
   }
 
   console.log('\n==== WebUI 结果: PASS=' + pass + ' FAIL=' + fail + ' ====');

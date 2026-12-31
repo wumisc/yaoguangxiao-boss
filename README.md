@@ -3,6 +3,10 @@
 > 去广告 · 跳广告 · 杀掉一切广告
 > 基于 KernelSU 4.2.0 的 hosts 规则拦截模块，仅供学习参考。
 
+## v1.9.9（2026-12-31）
+
+修 WebUI 在 KernelSU 3.x（mui，`https://mui.kernelsu.org`）下打不开的问题：页面报「未能连接模块 / 桥接无回显」。根因是两个假设错了——新管理器的 `ksu.exec` 原生签名是 `exec(cmd, optionsJson, callbackFuncName)`，回调必须是全局函数「名字」，传 JS function 会被转成源码拼进 eval 导致语法错、回调永远不来；而单参同步版 `ksu.exec(cmd)` 底层是 libsu `fastCmd`，只回输出的最后一行，探针只拿到 `YGB_VER=...` 找不到 `YGB_READY`。现在首选通道改为三参命名回调 `ksu.exec(cmd, '{}', name)` 拿完整 stdout+stderr（含超时清理与 Promise 分支兼容），`attempt()` 不再接受同步字符串（拒绝把最后一行当全量），老分支函数回调 / execCommand / shell / run / Promise 版保留为备用通道并只给 1.2 秒窗口；主通道默认 8 秒，开关/重载/同步等耗时命令按调用放宽到 15–60 秒，失败通道逐条写进诊断链。APK 未改，仍是 0.4.7-m23。详见 `docs/SKIPPER-WEBUI-KSU3-BRIDGE.md`。
+
 ## v1.9.8 / APK 0.4.7-m23（2026-12-27）
 
 自动学习补齐最后一段：**低功耗后台学习 → 广告检测/标注 → 自动写进规则**。L2 深度补扫正式接通：L0/L1 没认出的包进队列，JobScheduler 只在「充电 + 熄屏空闲 + 电量不低 + 无网络」时拉起独立 `:learner` 进程（不初始化主进程存储/监听/心跳，`SkipperApp` 直接跳过），单次最多扫 1 个包、≤24MB dex、≤10 秒、最低线程优先级，电量 <30% 延后、温度 ≥MODERATE 放弃、每天最多 1 个；纯 Kotlin 流式扫 `classes*.dex` 字符串，末尾不完整域名片段留到下一块，跨块不漏也不产生假域名。检测到的广告域名用 `assets/learn/ad_brands.tsv`（57 个品牌 token）与 `sdk_domains.tsv` 按标签边界标注 SDK（穿山甲/Google Ads/优量汇/阿里妈妈/快手联盟等），确认规则统一为「累计 ≥2 次 / ≥2 个 App / ≥2 个版本」，主进程与 `:learner` 共用 `LearnRules`。APK 学习中心新增深度补扫开关、上次补扫结果（包/结果/标注条数/时间）与中文 SDK/来源标注。模块侧：`service.sh` 开机导入后起 600 秒一次的后台循环，只 `stat` 一次 `learned.tsv` 的「修改时间:大小」，有变化才 `import-learn`；自动写入改为默认开（`learn_auto_on`，`ygb learn-auto-off` 写 `state/learn_auto_off` 可关），导入后直接重建并挂载 hosts。APK 升到 0.4.7-m23 / versionCode 25，`service.sh` 的 `APP_VER` 对齐 25 并同步内置 APK。详见 `docs/SKIPPER-M23-AUTO-LEARN-BG.md`。

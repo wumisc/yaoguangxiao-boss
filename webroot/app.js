@@ -40,39 +40,56 @@
 
   function logDiag(s) {
     diagLog.push(s);
-    if (diagLog.length > 14) diagLog.shift();
+    if (diagLog.length > 20) diagLog.shift();
   }
 
   function pick(v) {
     if (v == null) return '';
     if (typeof v === 'string') return v;
-    if (typeof v === 'object') return String(v.stdout || v.output || '');
+    if (typeof v === 'object') return String(v.stdout || v.output || '') + String(v.stderr || '');
     return String(v);
   }
 
-  /* ---------------- 单次尝试：兼容回调式 / Promise 式 / 同步返回 ---------------- */
+  /* ---------------- 单次尝试 ----------------
+     只认三种成功信号：
+       1) 命名回调 / 函数回调里拿到的完整 stdout+stderr；
+       2) Promise resolve 的 { errno, stdout, stderr }（或字符串）；
+       3) 同步返回带 stdout/output 字段的对象。
+     刻意不接受「同步返回字符串」：KernelSU 3.x（mui）的 ksu.exec(cmd) 单参数同步版
+     底层是 libsu fastCmd，只回输出最后一行。把它当完整输出会让 ui-status 只读到
+     最后一行、候选列表只剩一条，属于静默错数据，宁可报错也不能用。 */
   function attempt(runner, label, timeoutMs) {
     return new Promise(function (resolve, reject) {
       var settled = false;
+      var cleanup = null;
       var timer = setTimeout(function () {
-        if (!settled) { settled = true; logDiag(label + ' -> 超时'); reject(new Error(label + ' 超时')); }
+        if (settled) return;
+        settled = true;
+        if (cleanup) { try { cleanup(); } catch (e) {} cleanup = null; }
+        logDiag(label + ' -> 超时');
+        reject(new Error('超时'));
       }, timeoutMs);
 
+      function finish() {
+        clearTimeout(timer);
+        if (cleanup) { try { cleanup(); } catch (e) {} cleanup = null; }
+      }
       function ok(v) {
         if (settled) return;
-        settled = true; clearTimeout(timer); resolve(pick(v));
+        settled = true; finish(); resolve(pick(v));
       }
       function bad(e) {
         if (settled) return;
-        settled = true; clearTimeout(timer); reject(e || new Error(label + ' 失败'));
+        settled = true; finish();
+        logDiag(label + ' -> ' + ((e && e.message) || '不可用'));
+        reject(e || new Error(label + ' 失败'));
       }
 
       try {
         var ret = runner(ok, bad);
+        if (ret && typeof ret.cleanup === 'function') cleanup = ret.cleanup;
         if (ret && typeof ret.then === 'function') {
           ret.then(function (v) { ok(v); }, bad);
-        } else if (typeof ret === 'string') {
-          ok(ret);
         } else if (ret && typeof ret === 'object' && ('stdout' in ret || 'output' in ret)) {
           ok(ret);
         }
@@ -82,76 +99,126 @@
     });
   }
 
-  /* ---------------- 策略表：不同 KSU 版本桥接 API 不同 ---------------- */
+  /* ---------------- 策略表：不同 KSU 版本桥接 API 不同 ----------------
+     新版 KernelSU 3.x（mui，页面跑在 https://mui.kernelsu.org）的原生签名是
+       ksu.exec(command, optionsJsonString, callbackFuncName)
+     命令在原生层同步执行（执行期间 JS 线程被阻塞），结束后管理器用
+     evaluateJavascript 调全局函数 callbackFuncName(errno, stdout, stderr)。
+     第 2 个参数是 JSON 字符串 {"cwd","env"}，这里传 '{}'。
+     不能把 JS function 当回调传进去——它会被转成源码字符串拼进 eval 导致语法错、
+     回调永远不来（旧版“桥接无回显”的根因）。 */
+  var cbSeq = 0;
+
   function strategies(cmd) {
     return [
       {
-        label: 'ksu.exec(cmd, cb)',
+        label: 'ksu.exec(cmd, opts, cbName)',
         run: function (ok) {
-          if (!window.ksu || typeof ksu.exec !== 'function') throw new Error('ksu.exec 不可用');
-          return ksu.exec(cmd, function (errno, stdout, stderr) {
+          if (!window.ksu || typeof window.ksu.exec !== 'function') throw new Error('ksu.exec 不可用');
+          var name = '__ygb_bridge_' + (++cbSeq) + '_' + (Date.now() % 100000000);
+          var cleanup = function () { try { delete window[name]; } catch (e) {} };
+          window[name] = function (errno, stdout, stderr) {
+            cleanup();
             ok(String(stdout || '') + String(stderr || ''));
-          });
+          };
+          var ret;
+          try {
+            ret = window.ksu.exec(cmd, '{}', name);
+          } catch (e) {
+            cleanup();
+            throw e;
+          }
+          // 某些分支忽略多余参数直接走单参同步版：只回最后一行，不能当全量输出
+          if (typeof ret === 'string') { cleanup(); throw new Error('只回同步单行，不完整'); }
+          if (ret && typeof ret.then === 'function') { cleanup(); return ret; }
+          return { cleanup: cleanup };
         }
       },
       {
-        label: 'ksu.exec(cmd)',
-        run: function () {
-          if (!window.ksu || typeof ksu.exec !== 'function') throw new Error('ksu.exec 不可用');
-          return ksu.exec(cmd);
+        /* 老分支 / 第三方管理器：第二个参数直接是 JS 函数 */
+        label: 'ksu.exec(cmd, cb)',
+        run: function (ok) {
+          if (!window.ksu || typeof window.ksu.exec !== 'function') throw new Error('ksu.exec 不可用');
+          var ret = window.ksu.exec(cmd, function (errno, stdout, stderr) {
+            ok(String(stdout || '') + String(stderr || ''));
+          });
+          if (typeof ret === 'string') throw new Error('只回同步单行，不完整');
+          return ret;
         }
       },
       {
         label: 'ksu.execCommand(cmd, cb)',
         run: function (ok) {
-          if (!window.ksu || typeof ksu.execCommand !== 'function') throw new Error('无 execCommand');
-          return ksu.execCommand(cmd, function (errno, stdout, stderr) {
+          if (!window.ksu || typeof window.ksu.execCommand !== 'function') throw new Error('无 execCommand');
+          var ret = window.ksu.execCommand(cmd, function (errno, stdout, stderr) {
             ok(String(stdout || '') + String(stderr || ''));
           });
+          if (typeof ret === 'string') throw new Error('只回同步单行，不完整');
+          return ret;
         }
       },
       {
         label: 'ksu.shell(cmd)',
         run: function () {
-          if (!window.ksu || typeof ksu.shell !== 'function') throw new Error('无 shell');
-          return ksu.shell(cmd);
+          if (!window.ksu || typeof window.ksu.shell !== 'function') throw new Error('无 shell');
+          var r = window.ksu.shell(cmd);
+          if (typeof r === 'string') throw new Error('只回同步单行，不完整');
+          return r;
         }
       },
       {
         label: 'ksu.run(cmd)',
         run: function () {
-          if (!window.ksu || typeof ksu.run !== 'function') throw new Error('无 run');
-          return ksu.run(cmd);
+          if (!window.ksu || typeof window.ksu.run !== 'function') throw new Error('无 run');
+          var r = window.ksu.run(cmd);
+          if (typeof r === 'string') throw new Error('只回同步单行，不完整');
+          return r;
+        }
+      },
+      {
+        /* 某些分支的 Promise 版 ksu.exec(cmd)；3.x 的同步单行版在这里会被拒绝 */
+        label: 'ksu.exec(cmd) Promise',
+        run: function () {
+          if (!window.ksu || typeof window.ksu.exec !== 'function') throw new Error('ksu.exec 不可用');
+          var r = window.ksu.exec(cmd);
+          if (typeof r === 'string') throw new Error('只回同步单行，不完整');
+          if (r && typeof r.then === 'function') return r;
+          throw new Error('无 Promise 返回');
         }
       }
     ];
   }
 
   var cachedKind = -1;
+  var EXEC_TIMEOUT = 8000;   // 主通道默认超时；耗时命令在调用处单独放宽
+  var LEGACY_TIMEOUT = 1200; // 备用通道只给短暂窗口，别让报错等太久
 
-  function exec(command) {
+  function exec(command, timeoutMs) {
+    var limit = timeoutMs > 0 ? timeoutMs : EXEC_TIMEOUT;
     var list = strategies(command);
+
+    function attemptKind(kind, t) {
+      return attempt(list[kind].run, list[kind].label, t).then(function (out) {
+        cachedKind = kind;
+        bridgeLabel = list[kind].label;
+        return out;
+      });
+    }
 
     function runChain(from) {
       if (from >= list.length) {
         return Promise.reject(new Error('所有桥接方式均不可用'));
       }
-      var s = list[from];
-      return attempt(s.run, s.label, 1600).then(function (out) {
-        if (out !== null && out !== undefined) {
-          cachedKind = from;
-          bridgeLabel = s.label;
-        }
-        return out;
-      }, function () {
+      var t = from === 0 ? limit : Math.min(limit, LEGACY_TIMEOUT);
+      return attemptKind(from, t)['catch'](function () {
         return runChain(from + 1);
       });
     }
 
     // 只缓存“通道种类”，命令必须每次重建，否则所有请求都会跑成第一次的命令
     if (cachedKind >= 0 && list[cachedKind]) {
-      var cached = list[cachedKind];
-      return attempt(cached.run, cached.label, 2500)['catch'](function () {
+      var tCached = cachedKind === 0 ? limit : Math.min(limit, LEGACY_TIMEOUT);
+      return attemptKind(cachedKind, tCached)['catch'](function () {
         cachedKind = -1;
         bridgeLabel = '';
         return runChain(0);
@@ -338,7 +405,7 @@
       id: 'toggle',
       read: function () { return state.on; },
       write: function (v) { state.on = v; if (!v) state.mounted = false; },
-      send: function (on) { return exec(CMD + (on ? ' on' : ' off')); },
+      send: function (on) { return exec(CMD + (on ? ' on' : ' off'), 20000); },
       after: function (settled) {
         if (settled) toast(state.on ? '拦截已开启' : '拦截已暂停');
         refreshStatus(true);
@@ -348,7 +415,7 @@
       id: 'boostToggle',
       read: function () { return state.boostOn; },
       write: function (v) { state.boostOn = v; },
-      send: function (on) { return exec(CMD + (on ? ' boost-on' : ' boost-off')); },
+      send: function (on) { return exec(CMD + (on ? ' boost-on' : ' boost-off'), 20000); },
       blocked: function () { return !state.on || switches.master.busy(); },
       blockedMsg: '总开关正在切换，稍等一下',
       after: function (settled) {
@@ -527,7 +594,7 @@
       b.type = 'button';
       b.textContent = '×';
       b.addEventListener('click', guard(function () {
-        return exec(CMD + ' ' + delKind + ' ' + l.trim()).then(function () {
+        return exec(CMD + ' ' + delKind + ' ' + l.trim(), 20000).then(function () {
           toast('已移除 ' + l.trim());
           return refreshAll();
         });
@@ -567,7 +634,7 @@
       add.textContent = '＋';
       add.title = '加入自定义规则';
       add.addEventListener('click', guard(function () {
-        return exec(CMD + ' add ' + d).then(function () { toast('已加入 ' + d); return refreshAll(); });
+        return exec(CMD + ' add ' + d, 20000).then(function () { toast('已加入 ' + d); return refreshAll(); });
       }));
       row.appendChild(add);
 
@@ -591,7 +658,7 @@
     // 优先一次桥接往返拿齐状态、自定义、白名单、候选；部分 KSU 版本的 exec
     // 只回传复合命令的最后一段，拿不到分隔标记时自动退回逐条读取。
     var bundle = CMD + ' ui-status; echo __YGB_LIST__; ' + CMD + ' list; echo __YGB_WHITE__; ' + CMD + ' white; echo __YGB_CAND__; ' + CMD + ' learn-cand';
-    return exec(bundle).then(function (out) {
+    return exec(bundle, 12000).then(function (out) {
       var text = String(out || '');
       if (text.indexOf('__YGB_LIST__') < 0 || text.indexOf('__YGB_WHITE__') < 0 || text.indexOf('__YGB_CAND__') < 0) {
         logDiag('复合命令缺少分隔标记，改为逐条读取');
@@ -732,7 +799,7 @@
     var imp = $('importLearnBtn');
     if (imp) imp.addEventListener('click', guard(function () {
       if (!state.learnEnabled) { toast('姚广孝学习总开关已关', true); return; }
-      return exec(CMD + ' import-learn').then(function (out) {
+      return exec(CMD + ' import-learn', 15000).then(function (out) {
         var okk = /^OK/m.test(String(out || '').trim());
         var text = String(out || '').trim().split('\n').pop() || '导入完成';
         toast(text, !okk);
@@ -743,7 +810,7 @@
     var sync = $('syncLearnBtn');
     if (sync) sync.addEventListener('click', guard(function () {
       if (!state.learnEnabled) { toast('姚广孝学习总开关已关', true); return; }
-      return exec(CMD + ' sync-learn').then(function (out) {
+      return exec(CMD + ' sync-learn', 20000).then(function (out) {
         var okk = /^OK/m.test(String(out || '').trim());
         var text = String(out || '').trim().split('\n').pop() || '同步完成';
         toast(text, !okk);
@@ -760,7 +827,7 @@
     // 一次 exec 同时完成：桥接回显探测 + 定位模块目录 + 读版本号（原来串行 3 次往返）。
     var probeCmd = 'echo YGB_READY; for d in /data/adb/modules/yaoguangxiao_boss /data/adb/modules_update/yaoguangxiao_boss; do ' +
       '[ -d "$d" ] && echo "YGB_DIR=$d" && echo "YGB_VER=$(sed -n \'s/^version=//p\' "$d/module.prop" 2>/dev/null)"; done';
-    exec(probeCmd)
+    exec(probeCmd, 8000)
       .then(function (out) {
         var text = String(out || '');
         if (text.indexOf('YGB_READY') < 0) throw new Error('桥接无回显');
@@ -890,7 +957,7 @@
       var d = cleanDomain($('domainInput').value);
       if (!d) { toast('请输入合法域名，如 ad.example.com', true); return; }
       $('domainInput').value = '';
-      return exec(CMD + ' add ' + d).then(function (out) {
+      return exec(CMD + ' add ' + d, 20000).then(function (out) {
         var okk = /OK/.test(out);
         toast(okk ? ('已添加 ' + d) : '添加失败', !okk);
         return refreshAll();
@@ -902,7 +969,7 @@
       var d = cleanDomain($('whiteInput').value);
       if (!d) { toast('请输入合法域名', true); return; }
       $('whiteInput').value = '';
-      return exec(CMD + ' white-add ' + d).then(function (out) {
+      return exec(CMD + ' white-add ' + d, 20000).then(function (out) {
         var okk = /OK/.test(out);
         toast(okk ? ('已放行 ' + d) : '操作失败', !okk);
         return refreshAll();
@@ -921,12 +988,12 @@
         btn.addEventListener('click', guard(function () {
           var act = btn.getAttribute('data-act');
           if (act === 'reload') {
-            return exec(CMD + ' apply').then(function () { toast('规则已重新加载'); return refreshAll(); });
+            return exec(CMD + ' apply', 20000).then(function () { toast('规则已重新加载'); return refreshAll(); });
           }
           if (act === 'update') {
             toast('正在检查更新…');
             if ($('logCard')) $('logCard').classList.remove('hidden');
-            return exec(CMD + ' update').then(function (out) {
+            return exec(CMD + ' update', 60000).then(function (out) {
               var text = String(out || '').trim();
               setLog(text || '无输出');
               toast(text.indexOf('OK') === 0 ? '已完成' : '更新未完成，看日志');
@@ -940,7 +1007,7 @@
             return copyLogNow();
           }
           if (act === 'restore') {
-            return exec(CMD + ' unmount').then(function () {
+            return exec(CMD + ' unmount', 15000).then(function () {
               toast('已恢复系统 hosts（重启后仍会挂载）');
               return refreshAll();
             });

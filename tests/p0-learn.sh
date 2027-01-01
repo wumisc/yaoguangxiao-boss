@@ -38,8 +38,8 @@ EXPECT_RULES=$((BASE_N + BOOST_N))
 J(){ python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get(sys.argv[1],""))' "$1"; }
 
 echo "== 1. 版本与默认开关 =="
-eq "module.prop v1.9.9" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v1.9.9"
-eq "versionCode 10102" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10102"
+eq "module.prop v2.0.0" "$(sed -n 's/^version=//p' "$MOD/module.prop")" "v2.0.0"
+eq "versionCode 10200" "$(sed -n 's/^versionCode=//p' "$MOD/module.prop")" "10200"
 Y build >/dev/null 2>&1
 S=$(Y ui-status)
 eq "默认学习总开关开" "$(printf '%s' "$S" | J learnEnabled)" "1"
@@ -198,7 +198,7 @@ eq "learn_request pkg" "$(python3 -c 'import json,sys; print(json.load(open(sys.
 echo "== 7. customize 版本种子 =="
 rm -f "$MOD/state/rules.ver"
 ( MODPATH="$MOD"; . "$MOD/customize.sh" >/dev/null 2>&1 )
-eq "rules.ver 已写入 10102" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10102"
+eq "rules.ver 已写入 10200" "$(cat "$MOD/state/rules.ver" 2>/dev/null)" "10200"
 
 echo "== 8. 联动 v2：心跳 / 请求 / 失败回写 =="
 cat > "$APPDIR/status.json" <<'EOF'
@@ -229,6 +229,42 @@ echo "== 9. mounted 轻量命令 =="
 Y mounted >/dev/null 2>&1; RC=$?
 eq "未挂载时退出码 1" "$RC" "1"
 chk "输出 no" "Y mounted 2>/dev/null | grep -q no"
+
+echo "== 10. v2.0 热路径（导入单 awk / 无换行 JSON / 队列计数） =="
+chk "ygb 保留 import 旧实现兜底" "grep -q 'do_import_learn_legacy' '$MOD/bin/ygb'"
+Y learn-auto-off >/dev/null
+printf '# keep-note\n' >> "$MOD/lists/learned.txt"
+printf 'ad.white.com\n*.wild.com\n' > "$MOD/lists/white.txt"
+{
+  python3 - <<'PY'
+for i in range(80):
+    print(f"hot{i}.example.org\tsdk\tpkg\tui\t0.9\t1")
+PY
+  printf 'sub.wild.com\tsdk\tpkg\tui\t0.9\t1\n'
+  printf 'wild.com\tsdk\tpkg\tui\t0.9\t1\n'
+  printf 'https://url.example.com/a/b\tsdk\tpkg\tui\t0.9\t1\n'
+  printf 'hot0.example.org\tsdk\tpkg\tui\t0.9\t1\n'
+} > "$APPDIR/learned.tsv"
+T0=$(date +%s)
+OUT=$(APP_LEARN_DIR="$APPDIR" Y import-learn 2>&1)
+T1=$(date +%s)
+chk "80 条导入 5 秒内完成（单 awk 合并）" "[ $((T1-T0)) -lt 5 ]"
+chk "批量导入新增 81 条" "printf '%s' '$OUT' | grep -q '新增 81 条'"
+chk "通配白名单子域不导入" "! grep -qx 'sub.wild.com' '$MOD/lists/learned.txt'"
+chk "通配白名单主域不导入" "! grep -qx 'wild.com' '$MOD/lists/learned.txt'"
+chk "带协议和路径的域名规范化后导入" "grep -qx 'url.example.com' '$MOD/lists/learned.txt'"
+chk "原注释保留" "grep -qx '# keep-note' '$MOD/lists/learned.txt'"
+chk "批内重复只留一条" "[ \$(grep -c '^hot0.example.org$' '$MOD/lists/learned.txt') -eq 1 ]"
+Y learn-auto-on >/dev/null
+printf '{"schema":2,"link":2,"appVersion":"0.5.0-m24","running":true,"heartbeatAt":1}' > "$APPDIR/status.json"
+eq "无结尾换行的 status.json 仍能取版本" "$(APP_LEARN_DIR="$APPDIR" Y ui-status | J appVersion)" "0.5.0-m24"
+printf '{"schema":2,"link":2,"learnEnabled":true,"diag":false,"probe":true,"deep":true,"autoImport":true,"autoApply":true,"deepMaxPerDay":1,"thermalLimit":2,"updatedAt":1}' > "$APPDIR/learn_config.json"
+eq "无结尾换行的 learn_config 仍能取 diag" "$(APP_LEARN_DIR="$APPDIR" Y ui-status | J diag)" "0"
+Y diag-on >/dev/null
+printf '# pkg\tversion\n\ncom.a.app\t1\ncom.b.app\t2\n' > "$APPDIR/queue.tsv"
+eq "队列计数忽略注释与空行" "$(APP_LEARN_DIR="$APPDIR" Y ui-status | J queue)" "2"
+printf '# 只有注释\n\n' > "$APPDIR/queue.tsv"
+eq "空队列为 0" "$(APP_LEARN_DIR="$APPDIR" Y ui-status | J queue)" "0"
 
 echo
 echo "========== P0 靶场: PASS=$PASS FAIL=$FAIL =========="

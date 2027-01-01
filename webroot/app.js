@@ -227,6 +227,21 @@
     return runChain(0);
   }
 
+  /* v2.0：开关命令 + 状态刷新合并成一次桥接往返。
+     旧流程：exec("ygb off") 回来后再 exec("ygb ui-status")，两次跨进程/两次回显等待；
+     现在一条命令里跑完写操作，用分隔符隔开，再带一段 ui-status，同一次回调里拿回两份结果。
+     桥接异常（分隔符或 JSON 缺失）时返回 status=''，调用方自动退回原来的单独刷新。 */
+  var STATUS_SEP = '__YGB_SEP__';
+  function execWithStatus(command, timeoutMs) {
+    return exec(command + '; echo ' + STATUS_SEP + '; ' + CMD + ' ui-status', timeoutMs).then(function (text) {
+      var s = String(text || '');
+      var i = s.indexOf(STATUS_SEP);
+      if (i < 0) return { out: s, status: '' };
+      var tail = s.slice(i + STATUS_SEP.length);
+      return { out: s.slice(0, i), status: tail.indexOf('"schema"') >= 0 ? tail : '' };
+    });
+  }
+
   /* ---------------- 提示 / 错误条 ---------------- */
   var lastToast = { msg: '', at: 0 };
   function toast(msg, isErr) {
@@ -351,13 +366,20 @@
       var target = want;
       sending = true;
       setPending(true);
-      cfg.send(target).then(function (out) {
+      cfg.send(target).then(function (res) {
         sending = false;
+        var out = (res && typeof res === 'object' && 'out' in res) ? res.out : res;
+        var statusText = (res && typeof res === 'object' && res.status) || '';
         if (/^OK(?:\s|$)/.test(String(out || '').trim())) {
           have = target;
           var settled = want === target;
           if (settled) { want = null; setPending(false); }
-          if (cfg.after) cfg.after(settled);
+          // 命令成功：已经把最新 ui-status 一并带回来了就直接用，不再多发一次 exec。
+          var fresh = false;
+          if (statusText) {
+            try { fresh = applyStatus(statusText) === true; } catch (e2) { fresh = false; }
+          }
+          if (cfg.after) cfg.after(settled, fresh);
           if (!settled) pump();
         } else {
           var back = have === null ? !target : have;
@@ -405,32 +427,32 @@
       id: 'toggle',
       read: function () { return state.on; },
       write: function (v) { state.on = v; if (!v) state.mounted = false; },
-      send: function (on) { return exec(CMD + (on ? ' on' : ' off'), 20000); },
-      after: function (settled) {
+      send: function (on) { return execWithStatus(CMD + (on ? ' on' : ' off'), 20000); },
+      after: function (settled, fresh) {
         if (settled) toast(state.on ? '拦截已开启' : '拦截已暂停');
-        refreshStatus(true);
+        if (!fresh) refreshStatus(true);
       }
     });
     switches.boost = createSwitch({
       id: 'boostToggle',
       read: function () { return state.boostOn; },
       write: function (v) { state.boostOn = v; },
-      send: function (on) { return exec(CMD + (on ? ' boost-on' : ' boost-off'), 20000); },
+      send: function (on) { return execWithStatus(CMD + (on ? ' boost-on' : ' boost-off'), 20000); },
       blocked: function () { return !state.on || switches.master.busy(); },
       blockedMsg: '总开关正在切换，稍等一下',
-      after: function (settled) {
+      after: function (settled, fresh) {
         if (settled) toast(state.boostOn ? '强力模式已开启' : '强力模式已关闭');
-        refreshStatus(true);
+        if (!fresh) refreshStatus(true);
       }
     });
     switches.learn = createSwitch({
       id: 'learnMasterToggle',
       read: function () { return state.learnEnabled; },
       write: function (v) { state.learnEnabled = v; },
-      send: function (on) { return exec(CMD + (on ? ' learn-master-on' : ' learn-master-off')); },
-      after: function (settled) {
+      send: function (on) { return execWithStatus(CMD + (on ? ' learn-master-on' : ' learn-master-off')); },
+      after: function (settled, fresh) {
         if (settled) toast(state.learnEnabled ? '姚广孝学习总开关已开' : '姚广孝学习总开关已关');
-        refreshStatus(true);
+        if (!fresh) refreshStatus(true);
       }
     });
   }

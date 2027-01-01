@@ -3,6 +3,10 @@
 > 去广告 · 跳广告 · 杀掉一切广告
 > 基于 KernelSU 4.2.0 的 hosts 规则拦截模块，仅供学习参考。
 
+## v2.0.0 / APK 0.5.0-m24（2027-01-01）
+
+深度性能优化，不改规则、不改协议。**模块侧**：`import-learn` 合并从逐行 fork（`normalize` + 白名单每行 `tr|sed` 再套 113 行）改成一条 awk 在内存里一次算完，100 条学习结果导入合并 108.8 秒 → 0.145 秒（约 750 倍），awk 异常自动落回旧实现；`write_counts` 合并为一次 awk；`ui-status` 再用 shell 内建 `read`/`case`/参数展开替代 `tr|head`、`sed|head`、`config_bool`、`pidof|awk|head` 与两次 `date`，Linux 实测单次 69 ms → 31 ms。**APK 侧**：无障碍热路径去分配——干净文字清洗直接返回原串、`NodeFeatures` 不再复制小写串、`Safety.isBlocked` 不再拼 `"$it."`、`SdkCatalog` 前缀匹配零分配且 `LearnCoordinator` 不再建 2×节点数的名字 List、版本号查询加缓存；自家界面事件直接跳过；心跳不再每 15 秒重写 `status.json`，状态没变只 `setLastModified` 更新 mtime（模块 `appFresh` 看的就是 mtime），状态变化才整份重写；`setCurrentPackage` 常见路径不再抢锁。**WebUI**：三个开关的写命令与 `ui-status` 刷新合并成一条命令一次桥接往返，丢分隔符自动回退单独刷新。APK 升到 0.5.0-m24 / versionCode 26，`service.sh` 的 `APP_VER` 对齐 26，module.prop v2.0.0 / 10200，`updates/manifest.txt` 重新生成。详见 `docs/SKIPPER-V2-DEEP-PERF.md`。
+
 ## v1.9.9（2026-12-31）
 
 修 WebUI 在 KernelSU 3.x（mui，`https://mui.kernelsu.org`）下打不开的问题：页面报「未能连接模块 / 桥接无回显」。根因是两个假设错了——新管理器的 `ksu.exec` 原生签名是 `exec(cmd, optionsJson, callbackFuncName)`，回调必须是全局函数「名字」，传 JS function 会被转成源码拼进 eval 导致语法错、回调永远不来；而单参同步版 `ksu.exec(cmd)` 底层是 libsu `fastCmd`，只回输出的最后一行，探针只拿到 `YGB_VER=...` 找不到 `YGB_READY`。现在首选通道改为三参命名回调 `ksu.exec(cmd, '{}', name)` 拿完整 stdout+stderr（含超时清理与 Promise 分支兼容），`attempt()` 不再接受同步字符串（拒绝把最后一行当全量），老分支函数回调 / execCommand / shell / run / Promise 版保留为备用通道并只给 1.2 秒窗口；主通道默认 8 秒，开关/重载/同步等耗时命令按调用放宽到 15–60 秒，失败通道逐条写进诊断链。APK 未改，仍是 0.4.7-m23。详见 `docs/SKIPPER-WEBUI-KSU3-BRIDGE.md`。

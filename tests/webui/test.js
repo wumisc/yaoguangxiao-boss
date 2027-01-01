@@ -79,7 +79,7 @@ const bad = (n, got) => { fail++; console.log('FAIL  ' + n + ' | 实际=' + got)
 const eq = (n, got, want) => (String(got) === String(want) ? ok(n) : bad(n, got));
 
 function fakeYgb(state) {
-  return (cmd) => {
+  const core = (cmd) => {
     if (/echo YGB_READY/.test(cmd)) return 'YGB_READY\n';
     if (/for d in/.test(cmd)) return 'YGB_DIR=/data/adb/modules/yaoguangxiao_boss\n';
     if (/module\.prop/.test(cmd)) return 'version=v1.9.3\n';
@@ -130,6 +130,16 @@ function fakeYgb(state) {
     if (/learn-now/.test(cmd)) return 'OK 已写入学习请求\n';
     if (/\slogs$/.test(cmd)) return '[2026-12-03 01:30:00] 规则已生成: 21901 条域名\n';
     return 'OK\n';
+  };
+  const SEP = '; echo __YGB_SEP__; ';
+  return (cmd) => {
+    if (cmd.indexOf(SEP) >= 0) {
+      const parts = cmd.split(SEP);
+      const head = core(parts[0]);
+      const tail = core(parts.slice(1).join(SEP) || '');
+      return head + '\n__YGB_SEP__\n' + tail;
+    }
+    return core(cmd);
   };
 }
 
@@ -200,7 +210,7 @@ function fakeYgb(state) {
     await sleep(1200);
     ctx.els.toggle.click();
     await sleep(900);
-    eq('S4 总开关下发 off', ctx.cmds.some(c => /ygb off$/.test(c.trim())), 'true');
+    eq('S4 总开关下发 off', ctx.cmds.some(c => /ygb off(?=;|$)/.test(c.trim())), 'true');
     eq('S4 关闭后胶囊', ctx.els.statePill.textContent, '已暂停');
     eq('S4 关闭后生效数归零', ctx.els.stRules.textContent, '0');
     eq('S4 关闭后提示停用', ctx.els.mountHint.textContent.indexOf('全部规则停用') >= 0, 'true');
@@ -213,7 +223,7 @@ function fakeYgb(state) {
     await sleep(400);
     ctx.els.toggle.click();
     await sleep(900);
-    eq('S4 重新开启下发 on', ctx.cmds.some(c => /ygb on$/.test(c.trim())), 'true');
+    eq('S4 重新开启下发 on', ctx.cmds.some(c => /ygb on(?=;|$)/.test(c.trim())), 'true');
     eq('S4 开启后生效数恢复', ctx.els.stRules.textContent, '9432');
   }
 
@@ -290,7 +300,7 @@ function fakeYgb(state) {
     eq('S9 提示含总开关关', ctx.els.learnHint.textContent.indexOf('总开关 关') >= 0, 'true');
     ctx.els.learnMasterToggle.click();
     await sleep(900);
-    eq('S9 下发 learn-master-on', ctx.cmds.some(c => /learn-master-on$/.test(c.trim())), 'true');
+    eq('S9 下发 learn-master-on', ctx.cmds.some(c => /learn-master-on(?=;|$)/.test(c.trim())), 'true');
   }
 
   // 场景 10：总开关点击后立即更新语义与外观
@@ -307,7 +317,7 @@ function fakeYgb(state) {
     eq('S10 点击后立即显示关', ctx.els.learnMasterToggle._cls.has('on'), 'false');
     eq('S10 点击后立即更新 aria', ctx.els.learnMasterToggle.getAttribute('aria-checked'), 'false');
     await sleep(900);
-    eq('S10 下发 learn-master-off', ctx.cmds.some(c => /learn-master-off$/.test(c.trim())), 'true');
+    eq('S10 下发 learn-master-off', ctx.cmds.some(c => /learn-master-off(?=;|$)/.test(c.trim())), 'true');
   }
 
   // 场景 11：主题跟随系统
@@ -365,7 +375,7 @@ function fakeYgb(state) {
     await sleep(1500);
     eq('S14 最终状态跟最后一次点击', ctx.els.toggle._cls.has('on'), 'true');
     eq('S14 收敛后清除 pending', ctx.els.toggle._cls.has('pending'), 'false');
-    const sent = ctx.cmds.filter(c => /ygb (on|off)$/.test(c.trim())).length;
+    const sent = ctx.cmds.filter(c => /ygb (on|off)(?=;|$)/.test(c.trim())).length;
     eq('S14 两次意图都下发', sent, '2');
   }
 
@@ -505,7 +515,7 @@ function fakeYgb(state) {
     eq('S20 回调全局函数已清理', leftovers.length, '0');
     ctx.els.toggle.click();
     await sleep(300);
-    eq('S20 mui 桥接写命令下发 off', ctx.cmds.some(c => /ygb off$/.test(c.trim())), 'true');
+    eq('S20 mui 桥接写命令下发 off', ctx.cmds.some(c => /ygb off(?=;|$)/.test(c.trim())), 'true');
     eq('S20 mui 桥接关闭后胶囊', ctx.els.statePill.textContent, '已暂停');
     eq('S20 写命令也走命名回调', namedCalls >= 4, 'true');
     eq('S20 点击后仍未走单参同步', syncCalls, '0');
@@ -529,6 +539,59 @@ function fakeYgb(state) {
     eq('S21 未把最后一行当状态上屏', (ctx.els.stRules && ctx.els.stRules.textContent) || '', '');
     const all = ctx.els.errorBar.children.map(x => x.textContent || '').join('\n');
     eq('S21 诊断说明无可用桥接', all.indexOf('所有桥接方式均不可用') >= 0, 'true');
+  }
+
+  // 场景 22：开关写命令与状态刷新合并为一次桥接往返（v2.0）
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
+    const ctx = makeEnv((cmds, hist, holder) => ({
+      exec(a, b, c) {
+        if (arguments.length < 3) throw new TypeError('expected mui 3-arg bridge');
+        cmds.push(a);
+        const out = fakeYgb(st)(a);
+        setTimeout(() => {
+          vm.runInContext("(function(){ try { " + c + "(0, " + JSON.stringify(out) + ", ''); } catch(e) { throw e; } })();", holder.ctx);
+        }, 10);
+        return undefined;
+      },
+      toast() {}
+    }));
+    await sleep(400);
+    const before = ctx.cmds.length;
+    ctx.els.toggle.click();
+    await sleep(500);
+    eq('S22 开关只发一次桥接往返', ctx.cmds.length - before, '1');
+    const cmd = ctx.cmds[ctx.cmds.length - 1] || '';
+    eq('S22 单条命令内含写操作', /ygb off; echo __YGB_SEP__; .*ui-status/.test(cmd), 'true');
+    eq('S22 同一次回显刷新状态', ctx.els.stRules.textContent, '0');
+    eq('S22 胶囊已暂停', ctx.els.statePill.textContent, '已暂停');
+  }
+
+  // 场景 23：桥接丢了分隔符/状态段时，退回单独 ui-status 刷新（不能卡在旧状态）
+  {
+    const st = { on: 'on', boostOn: 1, base: 251, b0: 9181, rules: 9432, boost: 9181 };
+    const ctx = makeEnv((cmds) => ({
+      exec(cmd, cb) {
+        if (typeof cb !== 'function') throw new TypeError('callback is not a function');
+        cmds.push(cmd);
+        let out;
+        if (cmd.indexOf('__YGB_SEP__') >= 0) {
+          // 模拟某些管理器只回传命令第一段
+          out = String(fakeYgb(st)(cmd.split('; echo __YGB_SEP__; ')[0])).split('\n')[0] + '\n';
+        } else {
+          out = fakeYgb(st)(cmd);
+        }
+        setTimeout(() => cb(0, out, ''), 10);
+      }
+    }));
+    await sleep(400);
+    const before = ctx.cmds.length;
+    ctx.els.toggle.click();
+    await sleep(500);
+    eq('S23 丢分隔符后回退单独刷新', ctx.cmds.slice(before).filter(c => /ygb ui-status$/.test(c.trim())).length >= 1, 'true');
+    eq('S23 回退刷新后生效数归零', ctx.els.stRules.textContent, '0');
+    eq('S23 回退刷新后胶囊已暂停', ctx.els.statePill.textContent, '已暂停');
+    eq('S23 没有把失败误报出来', ctx.els.errorBar._cls.has('hidden'), 'true');
   }
 
   console.log('\n==== WebUI 结果: PASS=' + pass + ' FAIL=' + fail + ' ====');

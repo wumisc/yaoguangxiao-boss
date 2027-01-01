@@ -69,7 +69,14 @@ class LearnStore(private val context: Context) {
     private var deepLast = DeepLast()
     @Volatile
     private var lastStatusWrite = 0L
+    @Volatile
     private var currentPkg = ""
+    /** 上次 writeStatus 之后状态是否又变过：心跳据此决定「只 touch」还是「整份重写」。 */
+    @Volatile
+    private var statusDirty = true
+    /** 状态变更版本号：写盘期间又有新变更时，写完不能把 dirty 清掉，交给下次心跳重写。 */
+    @Volatile
+    private var statusVersion = 0
     @Volatile
     private var lastError = ""
     private var lastHeartbeatAt = 0L
@@ -134,11 +141,18 @@ class LearnStore(private val context: Context) {
         setConfig(config.copy(diag = on))
     }
 
-    @Synchronized
+    /**
+     * 无障碍主线程每条内容事件都会调到这里。
+     * 绝大多数时候包名没变：@Volatile 读一下直接返回，不去抢 LearnStore 的锁——
+     * 否则后台 writeStatus / writeCandidates 持锁写盘时会把主线程卡在锁上。
+     */
     fun setCurrentPackage(pkg: String) {
         if (pkg == currentPkg) return
-        currentPkg = pkg
-        publish()
+        synchronized(this) {
+            if (pkg == currentPkg) return
+            currentPkg = pkg
+            publish()
+        }
     }
 
     /** 记一批同一窗口/同一清单命中的 SDK。同一批内同一域名只算一次。 */
@@ -275,10 +289,19 @@ class LearnStore(private val context: Context) {
         scope.launch { writeStatus(force = true) }
     }
 
-    /** 心跳：即使学习状态没有变化，也让模块能判断 App 仍然活着。 */
+    /**
+     * 心跳：即使学习状态没有变化，也让模块能判断 App 仍然活着。
+     * v2.0：状态没变时不再每 15 秒重写整份 status.json（JSONObject 构造 + 写临时文件 + rename 全套闪存 IO），
+     * 只更新文件 mtime（setLastModified，一次元数据 touch）——模块的 appFresh 看的就是 stat mtime，
+     * 判定完全一致；只有状态真的变过（statusDirty）或文件不在时才整份重写。
+     */
     @Synchronized
     fun heartbeat() {
-        lastHeartbeatAt = System.currentTimeMillis() / 1000
+        val now = System.currentTimeMillis()
+        lastHeartbeatAt = now / 1000
+        if (!statusDirty && statusFile.exists() && runCatching { statusFile.setLastModified(now) }.getOrDefault(false)) {
+            return
+        }
         writeStatus(force = true)
     }
 
@@ -380,6 +403,7 @@ class LearnStore(private val context: Context) {
         lastStatusWrite = now
         lastHeartbeatAt = now / 1000
         val snapshot = _state.value
+        val versionAtBuild = statusVersion
         val o = JSONObject()
             .put("schema", LearnContract.VERSION)
             .put("link", LearnContract.VERSION)
@@ -407,6 +431,7 @@ class LearnStore(private val context: Context) {
             .put("battery", snapshot.battery)
             .put("error", snapshot.error)
         atomicWrite(statusFile, o.toString())
+        if (versionAtBuild == statusVersion) statusDirty = false
     }
 
     private fun publish() {
@@ -427,8 +452,11 @@ class LearnStore(private val context: Context) {
             error = lastError,
             currentPkg = currentPkg,
         )
+        statusVersion++
+        statusDirty = true
         // 状态写盘节流，且绝不占用调用线程（无障碍主线程 / Compose 主线程）；
         // 5s 节流窗口内连发射也不发，切 App 不再每次唤醒 IO 线程。
+        // 被节流跳过的变更由下一次 publish 或心跳（看到 statusDirty=true 会整份重写）兜底落盘。
         if (System.currentTimeMillis() - lastStatusWrite >= STATUS_INTERVAL_MS) scope.launch { writeStatus() }
     }
 
@@ -461,17 +489,25 @@ class LearnStore(private val context: Context) {
         return value
     }
 
-    @Synchronized
+    /**
+     * 写盘只锁独立的 ioLock，不再占用 LearnStore 实例锁：
+     * writeCandidates / writeLearned 在 IO 协程里整表写盘时，无障碍主线程/界面线程上的
+     * record() / confirm() 之类的状态更新方法不会被文件 IO 堵住。
+     */
+    private val ioLock = Any()
+
     private fun atomicWrite(file: File, text: String) {
-        runCatching {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(file)) {
-                file.writeText(text)
-                tmp.delete()
-            }
-        }.onFailure { lastError = it.message.orEmpty() }
+        synchronized(ioLock) {
+            runCatching {
+                file.parentFile?.mkdirs()
+                val tmp = File(file.parentFile, file.name + ".tmp")
+                tmp.writeText(text)
+                if (!tmp.renameTo(file)) {
+                    file.writeText(text)
+                    tmp.delete()
+                }
+            }.onFailure { lastError = it.message.orEmpty() }
+        }
     }
 
     companion object {

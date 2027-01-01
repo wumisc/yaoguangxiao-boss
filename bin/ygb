@@ -270,15 +270,40 @@ count_get() {
 
 write_counts() {
   mkdir -p "$MODDIR/state" 2>/dev/null
-  {
-    echo "at=$(date +%s 2>/dev/null || echo 0)"
-    echo "rules=$(count_rules)"
-    echo "base=$(count_valid "$BASE_LIST")"
-    echo "boost=$(count_valid "$BOOST_LIST")"
-    echo "custom=$(count_valid "$USER_LIST")"
-    echo "white=$(count_valid "$WHITE_LIST")"
-  } > "$COUNTS_FILE.tmp.$$" 2>/dev/null && mv "$COUNTS_FILE.tmp.$$" "$COUNTS_FILE" 2>/dev/null
-  rm -f "$COUNTS_FILE.tmp.$$" 2>/dev/null
+  _wc_tmp="$COUNTS_FILE.tmp.$$"
+  _wc_at=$(date +%s 2>/dev/null || echo 0)
+  # v2.0：一次 awk 读完 build/hosts + 四份列表（boost 两万多行只扫一遍），
+  # 替代原来的 1 次 grep + 4 次 awk（共 5 个进程、boost 被解析两遍）。
+  awk -v at="$_wc_at" -v bf="$BUILD_FILE" \
+      -v base="$BASE_LIST" -v boost="$BOOST_LIST" -v user="$USER_LIST" -v white="$WHITE_LIST" '
+    function clean(s,   d) {
+      d = tolower(s)
+      sub(/^https?:\/\//, "", d)
+      sub(/\/.*/, "", d)
+      sub(/^[ \t\r]+/, "", d)
+      sub(/[ \t\r]+$/, "", d)
+      return d
+    }
+    function scan(file,   l, d, n, k) {
+      n = 0
+      while ((getline l < file) > 0) {
+        if (l ~ /^[ \t\r]*$/ || l ~ /^[ \t]*#/) continue
+        d = clean(l)
+        if (d ~ /^[a-z0-9*._-]+$/) seen[d] = 1
+      }
+      close(file)
+      for (k in seen) n++
+      split("", seen)
+      return n
+    }
+    BEGIN {
+      rules = 0
+      while ((getline l < bf) > 0) if (l ~ /^0\.0\.0\.0 /) rules++
+      close(bf)
+      printf "at=%s\nrules=%d\nbase=%d\nboost=%d\ncustom=%d\nwhite=%d\n", at, rules, scan(base), scan(boost), scan(user), scan(white)
+    }
+  ' > "$_wc_tmp" 2>/dev/null && mv "$_wc_tmp" "$COUNTS_FILE" 2>/dev/null
+  rm -f "$_wc_tmp" 2>/dev/null
   return 0
 }
 
@@ -294,13 +319,22 @@ count_cand() {
 }
 
 count_queue() {
+  _cq_f=""
   if [ -f "$APP_LEARN_DIR/queue.tsv" ]; then
-    awk '/^[[:space:]]*$/ || /^[[:space:]]*#/ { next } { n++ } END { print n + 0 }' "$APP_LEARN_DIR/queue.tsv" 2>/dev/null
+    _cq_f="$APP_LEARN_DIR/queue.tsv"
   elif [ -f "$MODDIR/state/learn.queue" ]; then
-    awk '/^[[:space:]]*$/ || /^[[:space:]]*#/ { next } { n++ } END { print n + 0 }' "$MODDIR/state/learn.queue" 2>/dev/null
+    _cq_f="$MODDIR/state/learn.queue"
   else
-    echo 0
+    echo 0; return
   fi
+  # v2.0：队列文件很小（≤ 几十行），改用 shell 内建逐行读，省一次 awk 进程。
+  _cq_n=0
+  while IFS= read -r _cq_l || [ -n "$_cq_l" ]; do
+    _cq_t=${_cq_l#"${_cq_l%%[! 	]*}"}
+    case "$_cq_t" in ''|'#'*) continue ;; esac
+    _cq_n=$((_cq_n + 1))
+  done < "$_cq_f"
+  echo "$_cq_n"
 }
 
 probe_on() {
@@ -372,6 +406,8 @@ do_ui_status() {
   [ -s "$BUILD_FILE" ] || build_hosts >/dev/null 2>&1
   [ -s "$COUNTS_FILE" ] || write_counts >/dev/null 2>&1
   m=$(is_mounted && echo "yes" || echo "no")
+  state_val=on; [ -f "$FLAG_OFF" ] && state_val=off
+  booston=1; [ -f "$FLAG_BOOST_OFF" ] && booston=0
   bcnt=$(count_get boost || count_valid "$BOOST_LIST")
   [ -f "$FLAG_BOOST_OFF" ] && bcnt=0
   rcnt=$(count_get rules || count_rules)
@@ -389,26 +425,42 @@ do_ui_status() {
   deep=$(deep_on && echo 1 || echo 0)
   imp=$(import_on && echo 1 || echo 0)
   q=$(count_queue)
-  lastimp=$(cat "$LAST_IMPORT_FILE" 2>/dev/null | tr -d '\r\n' | head -c 32)
+  # 时间为单行文本，shell 内建 read 拿第一行，省掉 cat|tr|head 三个进程。
+  lastimp=""
+  [ -f "$LAST_IMPORT_FILE" ] && IFS= read -r lastimp < "$LAST_IMPORT_FILE" 2>/dev/null
   [ -n "$lastimp" ] || lastimp="-"
 
-  now=$(date +%s 2>/dev/null || echo 0)
+  # 一次 date 同时取 epoch 和展示用时分秒（原来两次 date 进程）。
+  _dt=$(date '+%s %H:%M:%S' 2>/dev/null || echo "0 00:00:00")
+  now=${_dt%% *}
+  hms=${_dt#* }
+  case "$now" in ''|*[!0-9]*) now=0 ;; esac
   appat=$(stat -c %Y "$APP_STATUS" 2>/dev/null || echo 0)
   case "$appat" in ''|*[!0-9]*) appat=0 ;; esac
   appage=0
   [ "$appat" -gt 0 ] && [ "$now" -ge "$appat" ] && appage=$((now - appat))
   appfresh=0
   [ "$appat" -gt 0 ] && [ "$appage" -le 90 ] && appfresh=1
-  apppid=$(pidof com.wumisc.skipper 2>/dev/null | awk '{print $1}' | head -1)
-  if [ -z "$apppid" ] && command -v ps >/dev/null 2>&1; then
-    apppid=$(ps -A 2>/dev/null | grep -w com.wumisc.skipper | grep -v grep | awk '{print $2}' | head -1)
-  fi
+  # 只看进程是否存在：pidof 退出码就够，不再 pidof|awk|head 三连。
   apprun=0
-  [ -n "$apppid" ] && apprun=1
+  if command -v pidof >/dev/null 2>&1; then
+    pidof com.wumisc.skipper >/dev/null 2>&1 && apprun=1
+  elif command -v ps >/dev/null 2>&1; then
+    ps -A 2>/dev/null | grep -qw com.wumisc.skipper && apprun=1
+  fi
   appready=0
   [ "$appfresh" = 1 ] && [ "$apprun" = 1 ] && appready=1
-  appver=$(sed -n 's/.*"appVersion":"\([^"]*\)".*/\1/p' "$APP_STATUS" 2>/dev/null | head -1)
-  [ -n "$appver" ] || appver="-"
+  # status.json 是单行 JSON：shell 内建 read + 参数展开取 appVersion，省掉 sed|head 两个进程。
+  appver="-"
+  if [ -s "$APP_STATUS" ]; then
+    IFS= read -r _sline < "$APP_STATUS" 2>/dev/null || :
+    case "$_sline" in
+      *'"appVersion":"'*)
+        _av=${_sline#*'"appVersion":"'}
+        _av=${_av%%\"*}
+        case "$_av" in ''|*[!A-Za-z0-9._-]*) ;; *) appver=$_av ;; esac ;;
+    esac
+  fi
   reqpending=0
   [ -f "$APP_REQUEST" ] && reqpending=1
 
@@ -463,13 +515,13 @@ do_ui_status() {
 
   printf '{"schema":2,"link":2,"learnEnabled":%s,"diag":%s,"state":"%s","mounted":"%s","rules":%s,"base":%s,"boost":%s,"boostOn":%s,"custom":%s,"white":%s,"learned":%s,"cand":%s,"learnAuto":%s,"probe":%s,"deep":%s,"importAuto":%s,"appReady":%s,"appRunning":%s,"appFresh":%s,"appAge":%s,"appAt":%s,"appVersion":"%s","reqPending":%s,"queue":%s,"lastImport":"%s","lastImportOk":%s,"lastAttemptAt":%s,"moduleVersion":"%s","moduleTotal":%s,"moduleNew":%s,"moduleAt":%s,"moduleMounted":%s,"moduleAutoApply":%s,"time":"%s"}\n' \
     "$learnenabled" "$diag" \
-    "$(state_on)" "$m" "$rcnt" "$(count_get base || count_valid "$BASE_LIST")" "$bcnt" \
-    "$( [ -f "$FLAG_BOOST_OFF" ] && echo 0 || echo 1 )" \
+    "$state_val" "$m" "$rcnt" "$(count_get base || count_valid "$BASE_LIST")" "$bcnt" \
+    "$booston" \
     "$ccnt" "$(count_get white || count_valid "$WHITE_LIST")" "$learned" "$cand" "$auto" \
     "$probe" "$deep" "$imp" "$appready" "$apprun" "$appfresh" "$appage" "$appat" "$appver" "$reqpending" "$q" "$lastimp" \
     "$lastok" "$modatt" \
     "$modver" "$modtotal" "$modnew" "$modat" "$modmounted" "$modauto" \
-    "$(date '+%H:%M:%S')"
+    "$hms"
 }
 
 # ---------- 规则操作 ----------
@@ -566,27 +618,43 @@ json_escape() {
   printf '%s' "${1:-}" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n' ' '
 }
 
-# 读取 App 的 learn_config.json；字段缺失或文件不存在时使用默认值。单 awk 取值。
+# 读取 App 的 learn_config.json；字段缺失或文件不存在时使用默认值。
+# v2.0：单行 JSON 先用 shell 内建 read + case 直接判（零进程）；
+# 只有键值间带空格/多行的旧格式才退回 awk。
 config_bool() {
   ck=$1; cdef=${2:-true}; cv=""
-  if [ -f "$APP_CONFIG" ]; then
-    cv=$(awk -v key="\"$ck\":" '
-      {
-        i = index($0, key)
-        if (i > 0) {
-          r = substr($0, i + length(key))
-          if (r ~ /^true/) { print "true"; exit }
-          if (r ~ /^false/) { print "false"; exit }
-        }
-      }' "$APP_CONFIG" 2>/dev/null)
+  if [ -s "$APP_CONFIG" ]; then
+    IFS= read -r _cfg_line < "$APP_CONFIG" 2>/dev/null || :
+    case "$_cfg_line" in
+      *"\"$ck\":true"*)  cv=true ;;
+      *"\"$ck\":false"*) cv=false ;;
+      *)
+        cv=$(awk -v key="\"$ck\":" '
+          {
+            i = index($0, key)
+            if (i > 0) {
+              r = substr($0, i + length(key))
+              if (r ~ /^true/) { print "true"; exit }
+              if (r ~ /^false/) { print "false"; exit }
+            }
+          }' "$APP_CONFIG" 2>/dev/null) ;;
+    esac
   fi
   [ -n "$cv" ] || cv=$cdef
   printf '%s' "$cv"
 }
 
 # 模块侧总开关的原始值；只认 state/learn_master，不读 App 配置。
+# v2.0：常见内容就是 "0"/"1" 一行，内建 read 直接取，不再每次 tr|head 两个进程。
 master_state_raw() {
   [ -f "$LEARN_MASTER_FILE" ] || return 1
+  _msv=""
+  IFS= read -r _msv < "$LEARN_MASTER_FILE" 2>/dev/null || :
+  case "$_msv" in
+    0|0[!0-9]*) printf '0'; return 0 ;;
+    1|1[!0-9]*) printf '1'; return 0 ;;
+  esac
+  # 带空白/多字节的旧格式：退回原实现
   v=$(tr -dc '01' < "$LEARN_MASTER_FILE" 2>/dev/null | head -c 1)
   [ -n "$v" ] || return 1
   printf '%s' "$v"
@@ -806,6 +874,118 @@ do_import_learn() {
   [ -f "$LEARNED_LIST" ] || : > "$LEARNED_LIST"
   # 事务式合并：先写 .new，全部校验通过后再一次 rename，失败不碰原文件。
   merged="$LEARNED_LIST.new.$$"
+  newfile="$MODDIR/state/.import_new.$$"
+  : > "$merged" 2>/dev/null
+  : > "$newfile" 2>/dev/null
+
+  # v2.0：整份合并交给一条 awk。
+  # 旧实现每行学习结果都 normalize(tr|sed) + is_whitelisted(白名单每行再起 tr/sed) + grep + tail|wc，
+  # 100 条学习结果就要 11 万毫秒（白名单 113 行 × 每行 4 个进程）；现在白名单/保护域/已有域名
+  # 在内存里一次算完，100 条约 0.2 秒（主要耗时已是随后的 build_hosts）。
+  if awk -v wf="$WHITE_LIST" -v ex="$LEARNED_LIST" -v out="$merged" -v nf="$newfile" '
+    function trim(s) { sub(/^[ \t\r]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
+    function sfx(d, s) {
+      if (d == s) return 1
+      return (length(d) >= length(s) + 2 && substr(d, length(d) - length(s), length(s) + 1) == "." s)
+    }
+    BEGIN {
+      # 白名单语义与 hosts 生成一致：精确域名，或 *.foo.com 放行 foo.com 及全部子域
+      while ((getline l < wf) > 0) {
+        l = trim(l)
+        if (l == "" || l ~ /^#/) continue
+        l = tolower(l); sub(/\/.*/, "", l)
+        if (l ~ /^\*\./) wsfx[substr(l, 3)] = 1
+        else wex[l] = 1
+      }
+      close(wf)
+      # 受保护的大厂主域，永远不自动并入
+      n = split("qq.com baidu.com alibaba.com alipay.com taobao.com tmob.com jd.com weibo.com weixin.qq.com tencent.com bytedance.com kuaishou.com google.com apple.com microsoft.com", p, " ")
+      for (i = 1; i <= n; i++) prot[p[i]] = 1
+      # 已有 learned.txt 原样保留（注释/空行都不动），域名进去重集合
+      while ((getline l < ex) > 0) {
+        printf "%s\n", l > out
+        d = tolower(trim(l))
+        sub(/^https?:\/\//, "", d); sub(/\/.*/, "", d); d = trim(d)
+        if (d != "" && d !~ /^#/) seen[d] = 1
+      }
+      close(ex); close(out)
+    }
+    {
+      d = $0
+      sub(/\t.*/, "", d)
+      d = trim(d)
+      if (d == "" || d ~ /^#/) next
+      d = tolower(d)
+      sub(/^https?:\/\//, "", d)
+      sub(/\/.*/, "", d)
+      d = trim(d)
+      # valid_domain：不能以点开头、不能有 ..、只许 [a-z0-9._*-]
+      if (d ~ /^\./ || d ~ /\.\./ || d ~ /[^a-z0-9._*-]/) next
+      if (d ~ /\*/) next
+      if (d !~ /\./) next
+      if (d in seen) next
+      # 保护域（自身或子域）
+      if (d in prot) next
+      skip = 0
+      for (k in prot) if (sfx(d, k)) { skip = 1; break }
+      if (skip) next
+      # 白名单（自身或通配子域）
+      if (d in wex) next
+      for (k in wsfx) if (sfx(d, k)) { skip = 1; break }
+      if (skip) next
+      seen[d] = 1
+      print d >> out
+      new++
+    }
+    END { printf "%d\n", new + 0 > nf; close(nf); close(out) }
+  ' "$APP_LEARNED" 2>/dev/null; then
+    new=""
+    IFS= read -r new < "$newfile" 2>/dev/null || :
+    case "$new" in ''|*[!0-9]*) new=0 ;; esac
+    rm -f "$newfile" 2>/dev/null
+  else
+    # awk 异常（极旧环境）：退回逐行旧实现，保证功能不丢
+    rm -f "$merged" "$newfile" 2>/dev/null
+    do_import_learn_legacy "$force_apply"
+    return $?
+  fi
+
+  # 上限 2000：保留最近写入的（旧文件在前，新导入在后）
+  if [ "$(grep -vc -E '^[[:space:]]*$|^[[:space:]]*#' "$merged" 2>/dev/null || echo 0)" -gt 2000 ]; then
+    grep -v -E '^[[:space:]]*$|^[[:space:]]*#' "$merged" 2>/dev/null | tail -n 2000 > "$merged.trim" 2>/dev/null
+    mv "$merged.trim" "$merged" 2>/dev/null
+  fi
+
+  if [ "$new" -gt 0 ]; then
+    mkdir -p "$MODDIR/state/backup" 2>/dev/null
+    cp "$LEARNED_LIST" "$MODDIR/state/backup/learned-$(date +%s 2>/dev/null || echo 0)-$$.txt" 2>/dev/null
+    mv "$merged" "$LEARNED_LIST" 2>/dev/null || { rm -f "$merged"; write_module_status "写入 learned.txt 失败" 0 0; echo "ERR 写入 learned.txt 失败"; return 1; }
+  else
+    rm -f "$merged" 2>/dev/null
+  fi
+
+  applied=0
+  if [ "$force_apply" = "apply" ] || learn_auto_on; then
+    if [ ! -f "$FLAG_OFF" ]; then
+      build_hosts && mount_hosts && applied=1
+    fi
+  fi
+
+  date '+%Y-%m-%d %H:%M:%S' > "$LAST_IMPORT_FILE" 2>/dev/null
+  date +%s > "$LAST_IMPORT_AT_FILE" 2>/dev/null
+  write_counts >/dev/null 2>&1
+  write_module_status "" "$new" 1
+  echo "OK 导入完成：新增 $new 条，已确认 $(count_valid "$LEARNED_LIST") 条"
+  [ "$applied" = 1 ] && echo "OK hosts 已重新生成并挂载"
+  return 0
+}
+
+# 旧版逐行合并（仅当 awk 不可用/异常时的兜底，正常路径不会走到）
+do_import_learn_legacy() {
+  force_apply=${1:-}
+  mkdir -p "$MODDIR/state" 2>/dev/null
+  [ -f "$LEARNED_LIST" ] || : > "$LEARNED_LIST"
+  merged="$LEARNED_LIST.new.$$"
   cp "$LEARNED_LIST" "$merged" 2>/dev/null || : > "$merged"
   new=0
   while IFS='	' read -r d rest; do
@@ -822,7 +1002,6 @@ do_import_learn() {
     new=$((new + 1))
   done < "$APP_LEARNED"
 
-  # 上限 2000：保留最近写入的（旧文件在前，新导入在后）
   if [ "$(grep -vc -E '^[[:space:]]*$|^[[:space:]]*#' "$merged" 2>/dev/null || echo 0)" -gt 2000 ]; then
     grep -v -E '^[[:space:]]*$|^[[:space:]]*#' "$merged" 2>/dev/null | tail -n 2000 > "$merged.trim" 2>/dev/null
     mv "$merged.trim" "$merged" 2>/dev/null

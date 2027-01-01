@@ -42,6 +42,7 @@ class SkipAccessibilityService : AccessibilityService() {
     private var imePackages: Set<String> = emptySet()
     private var imeWindowCheckedAt = 0L
     private var imeWindowVisible = false
+    private var vibrator: android.os.Vibrator? = null
     private val windowManager by lazy { getSystemService(WindowManager::class.java) }
 
     private val session by lazy {
@@ -95,6 +96,9 @@ class SkipAccessibilityService : AccessibilityService() {
 
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg.isBlank()) return
+        // 自己的界面（设置页/首页/列表滚动会产生大量内容事件）不跳过也不学习：
+        // 直接返回，省掉每次输入/滚动一次的整树映射与规则比对。
+        if (pkg == packageName) return
         val eventType = event.eventType
         val isStateEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         // 输入法正在显示：整窗静默，不抓树、不学习、不点击。
@@ -170,8 +174,10 @@ class SkipAccessibilityService : AccessibilityService() {
     }
 
     /** 有些 ROM 上 rootInActiveWindow 为 null，退一步从 windows 里找活动的那个。 */
-    private fun activeRoot(): AccessibilityNodeInfo? =
-        runCatching { windows.firstOrNull { it.isActive }?.root ?: windows.firstOrNull()?.root }.getOrNull()
+    private fun activeRoot(): AccessibilityNodeInfo? = runCatching {
+        val ws = windows
+        (ws.firstOrNull { it.isActive } ?: ws.firstOrNull())?.root
+    }.getOrNull()
 
     private fun refreshImePackages() {
         val imm = getSystemService(InputMethodManager::class.java) ?: return
@@ -247,13 +253,18 @@ class SkipAccessibilityService : AccessibilityService() {
 
     private fun vibrate() {
         runCatching {
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(VIBRATOR_SERVICE) as? android.os.Vibrator
+            // 震动器查一次缓存住，不用每次跳过都跨进程问一遍 VibratorManager。
+            var v = vibrator
+            if (v == null) {
+                v = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    getSystemService(VIBRATOR_SERVICE) as? android.os.Vibrator
+                }
+                vibrator = v
             }
-            vibrator?.vibrate(android.os.VibrationEffect.createOneShot(14, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+            v?.vibrate(android.os.VibrationEffect.createOneShot(14, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
         }
     }
 

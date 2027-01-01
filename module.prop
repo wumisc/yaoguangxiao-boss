@@ -1,6 +1,6 @@
 id=yaoguangxiao_boss
 name=姚广孝 BOSS
-version=v1.9.9
-versionCode=10102
+version=v2.0.0
+versionCode=10200
 author=DoubaoWork
-description=去广告·跳广告，hosts 规则共 21901 条（精选 251 + 增强 21650）。v1.9.9 修复 KernelSU 3.x（mui）WebUI 桥接：改用原生三参命名回调 ksu.exec(cmd, opts, cbName) 拿完整输出，不再把同步单参版的最后一行当全量，连接不再报「桥接无回显」。同 v1.9.8：充电+熄屏空闲时后台低功耗补扫队列 APK 字符串，检出广告域名并标注 SDK，确认后自动并入 learned.txt 并重建 hosts。内置 APK 0.4.7-m23。KSU 4.2.0。仅供学习参考。
+description=去广告·跳广告，hosts 规则共 21901 条（精选 251 + 增强 21650）。v2.0.0 深度优化：无障碍热路径去分配（文字清洗/sdk 前缀匹配零拷贝、自家界面事件直接跳过）、学习结果导入改单条 awk（100 条 111 秒→0.15 秒）、App 心跳只更新 mtime 不重写 status.json、WebUI 开关写命令与状态刷新合并为一次桥接往返、ui-status 进程数再减半。内置 APK 0.5.0-m24。KSU 4.2.0。仅供学习参考。

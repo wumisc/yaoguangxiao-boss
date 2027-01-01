@@ -33,6 +33,7 @@ class LearnCoordinator(
     private val dir = File(context.filesDir, "learn").apply { mkdirs() }
     private val checked = HashSet<String>()
     private val windows = ConcurrentHashMap<String, CachedWindow>()
+    private val versionCodes = ConcurrentHashMap<String, Long>()
     @Volatile
     private var lastExternalPkg = ""
     private var observer: FileObserver? = null
@@ -91,21 +92,22 @@ class LearnCoordinator(
         if (!isStateEvent) return
         if (!store.config().probe) return
 
-        val hits = catalog.matchAll(names(nodes))
+        val hits = matchUi(nodes)
         if (hits.isNotEmpty()) {
             store.record(pkg, versionCode(pkg), hits, "ui")
             return
         }
 
         // L0 没认出来，才查一次清单；同一包同一版本只查一次。
-        val key = pkg + "#" + versionCode(pkg)
+        val vc = versionCode(pkg)
+        val key = pkg + "#" + vc
         if (checked.add(key)) {
             scope.launch {
                 val manifestHits = manifestHits(pkg)
                 if (manifestHits.isNotEmpty()) {
-                    store.record(pkg, versionCode(pkg), manifestHits, "manifest")
+                    store.record(pkg, vc, manifestHits, "manifest")
                 } else {
-                    store.enqueue(pkg, versionCode(pkg))
+                    store.enqueue(pkg, vc)
                 }
             }
         }
@@ -122,7 +124,7 @@ class LearnCoordinator(
         scope.launch {
             val cached = windows[target]?.nodes.orEmpty()
             val version = versionCode(target)
-            val uiHits = catalog.matchAll(names(cached))
+            val uiHits = matchUi(cached)
             if (uiHits.isNotEmpty()) store.record(target, version, uiHits, "ui", force = true)
             val manifest = manifestHits(target)
             if (manifest.isNotEmpty()) store.record(target, version, manifest, "manifest", force = true)
@@ -211,13 +213,19 @@ class LearnCoordinator(
         store.markRequest(req.nonce, req.action, result)
     }
 
-    private fun names(nodes: List<UiNode>): List<String> {
-        val out = ArrayList<String>(nodes.size * 2)
-        nodes.forEach { n ->
-            n.viewId?.let { out += it }
-            if (n.className.isNotBlank()) out += n.className
+    /**
+     * 直接在节点列表上做 SDK 前缀匹配：不再先建 2×节点数的名字 List，
+     * 也不让每个名字各自扫一遍整张表（catalog.matchInto 零分配比较前缀，见 SdkCatalog）。
+     */
+    private fun matchUi(nodes: List<UiNode>): List<SdkEntry> {
+        if (nodes.isEmpty()) return emptyList()
+        val out = LinkedHashMap<String, SdkEntry>()
+        for (i in nodes.indices) {
+            val n = nodes[i]
+            n.viewId?.let { catalog.matchInto(it, out) }
+            if (n.className.isNotEmpty()) catalog.matchInto(n.className, out)
         }
-        return out
+        return out.values.toList()
     }
 
     private fun manifestHits(pkg: String): List<SdkEntry> = runCatching {
@@ -232,10 +240,17 @@ class LearnCoordinator(
         catalog.matchAll(classes)
     }.getOrElse { emptyList() }
 
-    private fun versionCode(pkg: String): Long = runCatching {
-        val info = context.packageManager.getPackageInfo(pkg, 0)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
-    }.getOrElse { 0L }
+    /** 版本号缓存：同一次窗口事件里 L0 / L1 会多次问到同一个包，别重复跨进程查 PackageManager。 */
+    private fun versionCode(pkg: String): Long {
+        versionCodes[pkg]?.let { return it }
+        val v = runCatching {
+            val info = context.packageManager.getPackageInfo(pkg, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+        }.getOrElse { 0L }
+        if (versionCodes.size > 96) versionCodes.clear()
+        versionCodes[pkg] = v
+        return v
+    }
 
     private fun isInteractive(): Boolean = runCatching {
         context.getSystemService(PowerManager::class.java)?.isInteractive ?: true

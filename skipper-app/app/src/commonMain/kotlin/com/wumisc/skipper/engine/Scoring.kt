@@ -9,35 +9,83 @@ package com.wumisc.skipper.engine
  */
 /** 真机文字常常夹着零宽空格、竖线、箭头，先洗干净再匹配，避免「跳过｜」这种漏网。 */
 internal object Labels {
-    private val trash = charArrayOf('|', '｜', '›', '>', '»', '·', '、', '，', ',', ' ', '\u00A0', '​')
+    private val trash = charArrayOf('|', '｜', '›', '>', '»', '·', '、', '，', ',', ' ', '\u00A0', '\u200B')
 
     /** 控件的 viewIdResourceName 长成 `包名:id/名字`，只留名字这一段来匹配。 */
-    fun viewId(raw: String?): String = raw.orEmpty().substringAfter(":id/", raw.orEmpty()).trim()
+    fun viewId(raw: String?): String {
+        if (raw.isNullOrEmpty()) return ""
+        val idx = raw.indexOf(":id/")
+        var start = if (idx >= 0) idx + 4 else 0
+        var end = raw.length
+        while (start < end && raw[start].isWhitespace()) start++
+        while (end > start && raw[end - 1].isWhitespace()) end--
+        if (start >= end) return ""
+        if (start == 0 && end == raw.length) return raw
+        return raw.substring(start, end)
+    }
 
-    fun normalize(raw: String): String = raw
-        .replace('\u00A0', ' ')
-        .replace("​", "")
-        .trim()
-        .trim(*trash)
-        .trim()
+    /**
+     * 去掉 NBSP、零宽空格和首尾装饰符号。
+     * v2.0：真机上绝大多数按钮文字本来就干净（「跳过」「关闭广告」），
+     * 先扫一遍判断有没有要洗的东西，干净就直接返回原串，不再每一步 replace/trim 都新建字符串。
+     */
+    fun normalize(raw: String): String {
+        val n = raw.length
+        if (n == 0) return raw
+        var dirty = isEdgeDirty(raw[0]) || isEdgeDirty(raw[n - 1])
+        if (!dirty) {
+            var i = 0
+            while (i < n) {
+                val c = raw[i]
+                if (c == '\u00A0' || c == '\u200B') { dirty = true; break }
+                i++
+            }
+        }
+        if (!dirty) return raw
+        return raw
+            .replace('\u00A0', ' ')
+            .replace("\u200B", "")
+            .trim()
+            .trim(*trash)
+            .trim()
+    }
+
+    private fun isEdgeDirty(c: Char): Boolean {
+        if (c.isWhitespace()) return true
+        var i = 0
+        while (i < trash.size) {
+            if (trash[i] == c) return true
+            i++
+        }
+        return false
+    }
 }
 
 /**
  * 一次事件里每个节点只做一次文字清洗和字段读取。
  * 之前 Scoring 被每条规则调用一次，同一个节点的 normalize / viewId 会被重复算很多遍。
+ * v2.0：不再为每个节点复制一份 label.lowercase()；通用文案直接忽略大小写比较。
  */
 internal class NodeFeatures(val node: UiNode) {
     val label: String = Labels.normalize(node.label)
-    val labelLower: String = label.lowercase()
     val viewId: String = Labels.viewId(node.viewId)
     val width: Int = node.bounds.width
     val height: Int = node.bounds.height
     val centerY: Int = node.bounds.centerY
-    val generic: Boolean = labelLower in genericLabels
+    val generic: Boolean = isGeneric(label)
 
     private companion object {
         /** 这些词是普通弹窗/编辑器/返回键的通用文案，点它只会坏事——任何规则都不许命中。 */
-        val genericLabels = setOf("关闭", "取消", "返回", "close", "cancel", "back")
+        val genericLabels = arrayOf("关闭", "取消", "返回", "close", "cancel", "back")
+        fun isGeneric(label: String): Boolean {
+            if (label.isEmpty() || label.length > 6) return false
+            var i = 0
+            while (i < genericLabels.size) {
+                if (label.equals(genericLabels[i], ignoreCase = true)) return true
+                i++
+            }
+            return false
+        }
     }
 }
 

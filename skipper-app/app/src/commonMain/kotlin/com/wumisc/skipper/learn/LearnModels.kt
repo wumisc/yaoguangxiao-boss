@@ -112,23 +112,51 @@ data class LearnUiState(
 
 /**
  * 只读 SDK 表 + 前缀边界匹配。没有正则、没有子串模糊匹配，避免把普通类名认成广告 SDK。
+ *
+ * v2.0：前缀判断改成「startsWith(prefix) + 看下一个字符是不是 . 或 :」，
+ * 不再为每个条目拼 `prefix + "."`；matchAll 也不为每个名字建临时 List。
+ * 每次窗口状态事件要拿几百个 viewId/className 过整张表，旧写法每次约两万次字符串拼接。
  */
 class SdkCatalog(private val entries: List<SdkEntry>) {
 
     fun match(name: String): List<SdkEntry> {
         val n = name.trim()
-        if (n.isEmpty()) return emptyList()
-        return entries.filter { e ->
-            n == e.prefix || n.startsWith(e.prefix + ".") || n.startsWith(e.prefix + ":")
+        if (n.isEmpty() || entries.isEmpty()) return emptyList()
+        var out: ArrayList<SdkEntry>? = null
+        for (i in entries.indices) {
+            val e = entries[i]
+            if (prefixHit(n, e.prefix)) {
+                if (out == null) out = ArrayList(2)
+                out.add(e)
+            }
         }
+        return out ?: emptyList()
     }
 
     fun matchAll(names: Iterable<String>): List<SdkEntry> {
         val seen = LinkedHashMap<String, SdkEntry>()
-        for (name in names) {
-            for (e in match(name)) seen[e.domain + "\t" + e.sdk] = e
-        }
+        for (name in names) matchInto(name, seen)
         return seen.values.toList()
+    }
+
+    /** 把名字命中的条目并入 out：无障碍热路径直接按节点喂 viewId / className，不建中间 List。 */
+    fun matchInto(name: String, out: MutableMap<String, SdkEntry>) {
+        if (entries.isEmpty()) return
+        val n = name.trim()
+        if (n.isEmpty()) return
+        for (i in entries.indices) {
+            val e = entries[i]
+            if (prefixHit(n, e.prefix)) out[e.domain + "\t" + e.sdk] = e
+        }
+    }
+
+    /** 零分配前缀匹配：整串相等，或 prefix 后紧跟 '.'（类名） / ':'（资源 id）。 */
+    private fun prefixHit(n: String, prefix: String): Boolean {
+        val p = prefix.length
+        if (n.length < p || !n.startsWith(prefix)) return false
+        if (n.length == p) return true
+        val c = n[p]
+        return c == '.' || c == ':'
     }
 
     companion object {
